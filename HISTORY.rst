@@ -7,6 +7,9 @@ Unreleased
 
 Bug fixes:
 
+* A cache lookup right after a fetch lock expired (a lock left by a process that was killed) crashed with
+  ``'NoneType' object has no attribute 'is_expired'``: for about a second the cache backend reports the expired entry
+  as missing but refuses to replace it. The dead entry is now deleted and the lock taken.
 * HAPI spectra (a 1-D array with bins, such as the das2 Cassini RPWS and LISIRD spectra) and REIMEI ``total`` and
   ``gomi`` counts carry ``DISPLAY_TYPE`` spectrogram, on the inventory node and the data. SciQLop drew them as one
   line per bin.

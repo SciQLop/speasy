@@ -4,6 +4,7 @@ from time import sleep
 from typing import Optional
 
 from ._instance import _cache
+from .cache import add_or_get
 from ..platform import is_running_on_wasm
 
 if is_running_on_wasm():
@@ -50,22 +51,12 @@ def _try_acquire_lock(key: str, timeout: int) -> PendingRequest:
     cleaned up by the cache after ``timeout`` seconds — no manual reaping
     needed. The ``pending_request`` tag enables bulk eviction on startup.
 
-    Retries on a lost race instead of trusting ``Cache.get(key, default)``'s
-    default value: if the real owner finishes and drops ``key`` between our
-    failed ``add()`` and this ``get()``, ``get()`` returns our own default
-    (``new_request``) rather than ``None`` — indistinguishable from actually
-    owning the lock, since it's the same object on the same thread. Treating
-    a missing entry as "retry" instead of "that's the owner" closes that
-    window: the key is free, so the retried ``add()`` claims it for real.
+    ``add_or_get`` never mistakes a missing entry for the owner's: when the
+    owner drops ``key`` between our failed ``add()`` and our ``get()``, or the
+    lock expired but isn't reaped yet, it retries the ``add()`` and claims the
+    key for real.
     """
-    while True:
-        new_request = PendingRequest()
-        if _cache.add(key, new_request, expire=timeout, tag=PENDING_REQUEST_TAG):
-            return new_request
-        entry = _cache.get(key, None)
-        if entry is None:
-            continue
-        return entry
+    return add_or_get(_cache, key, PendingRequest(), expire=timeout, tag=PENDING_REQUEST_TAG)
 
 
 def evict_pending_requests():
