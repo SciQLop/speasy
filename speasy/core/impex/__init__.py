@@ -48,6 +48,14 @@ class ImpexProductType(Enum):
 _TIME_SERIES_TYPES = (ImpexProductType.DATASET, ImpexProductType.PARAMETER, ImpexProductType.COMPONENT)
 
 
+def _find_node(tree: SpeasyIndex, path: tuple) -> Optional[SpeasyIndex]:
+    for name in path:
+        tree = tree.__dict__.get(name)
+        if tree is None:
+            return None
+    return tree
+
+
 class ImpexProvider(DataProvider):
     """ImpexProvider class. This class is the main interface to interact with the Impex data providers such as AMDA or CLWeb.
     """
@@ -154,37 +162,30 @@ class ImpexProvider(DataProvider):
 
     def _add_private_inventory(self, root: SpeasyIndex):
         if self.client.is_capable(ImpexEndpoint.GETTT):
-            user_tt = ImpexXMLParser.parse(self._get_user_timetables_tree(),
-                                           self.provider_name, self.name_mapping,
-                                           is_public=False, user_product=True)
-            if hasattr(user_tt, 'ws'):
-                # CLWeb case
-                public_root = user_tt.ws.timetabList
-            else:
-                # AMDA case
-                public_root = user_tt.timetabList
-            root.TimeTables.MyTimeTables = SpeasyIndex(name='MyTimeTables', provider=self.provider_name,
-                                                       uid='MyTimeTables', meta=public_root.__dict__)
-
+            # CLWeb nests the list in a 'ws' element, AMDA doesn't.
+            self._add_user_tree(root.TimeTables, 'MyTimeTables', "your time tables",
+                                self._get_user_timetables_tree(), ('ws', 'timetabList'), ('timetabList',))
         if self.client.is_capable(ImpexEndpoint.GETCAT):
-            user_cat = ImpexXMLParser.parse(self._get_user_catalogs_tree(), self.provider_name,
-                                            self.name_mapping, is_public=False, user_product=True)
-            root.Catalogs.MyCatalogs = SpeasyIndex(name='MyCatalogs', provider=self.provider_name, uid='MyCatalogs',
-                                                   meta=user_cat.catalogList.__dict__)
-
+            self._add_user_tree(root.Catalogs, 'MyCatalogs', "your catalogs",
+                                self._get_user_catalogs_tree(), ('catalogList',))
         if self.client.is_capable(ImpexEndpoint.LISTPARAM):
-            user_param = ImpexXMLParser.parse(self._get_derived_parameter_tree(),
-                                              self.provider_name, self.name_mapping, is_public=False,
-                                              user_product=True)
-            root.DerivedParameters = SpeasyIndex(name='DerivedParameters', provider=self.provider_name,
-                                                 uid='DerivedParameters', meta=user_param.ws.paramList.__dict__)
+            self._add_user_tree(root, 'DerivedParameters', "your derived parameters",
+                                self._get_derived_parameter_tree(), ('ws', 'paramList'))
+            self._add_user_tree(root, 'PrivateParameters', "your private parameters",
+                                self._get_private_parameter_tree(), ('dataRoot', 'dataCenter'), user_product=False)
 
-            private_param = ImpexXMLParser.parse(self._get_private_parameter_tree(),
-                                                 self.provider_name, self.name_mapping, is_public=False,
-                                                 user_product=False)
-            root.PrivateParameters = SpeasyIndex(name='PrivateParameters', provider=self.provider_name,
-                                                 uid='PrivateParameters',
-                                                 meta=private_param.dataRoot.dataCenter.__dict__)
+    def _add_user_tree(self, parent: SpeasyIndex, name: str, what: str, xml: Optional[str], *paths: tuple,
+                       user_product: bool = True):
+        """Adds the list found at the first of ``paths`` in ``xml`` as ``parent.<name>``. A request that failed gives
+        no list: that node is skipped with a warning, the rest of the user's inventory still loads."""
+        tree = ImpexXMLParser.parse(xml, self.provider_name, self.name_mapping, is_public=False,
+                                    user_product=user_product)
+        node = next((n for n in (_find_node(tree, path) for path in paths) if n is not None), None)
+        if node is None:
+            warnings.warn(f"{self.provider_name}: the list of {what} could not be downloaded, so it is missing from "
+                          f"the inventory. Retry later with spz.update_inventories().")
+            return
+        setattr(parent, name, SpeasyIndex(name=name, provider=self.provider_name, uid=name, meta=node.__dict__))
 
     def parameter_range(self, parameter_id: str or ParameterIndex) -> Optional[DateTimeRange]:
         """Get parameter time range as defined in the inventory.

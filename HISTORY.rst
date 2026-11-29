@@ -2,14 +2,17 @@
 History
 =======
 
-Unreleased
-----------
+1.10.1 (unreleased)
+-------------------
 
 Bug fixes:
 
 * HAPI spectra (a 1-D array with bins, such as the das2 Cassini RPWS and LISIRD spectra) and REIMEI ``total`` and
   ``gomi`` counts carry ``DISPLAY_TYPE`` spectrogram, on the inventory node and the data. SciQLop drew them as one
   line per bin.
+* AMDA: when the list of the user's time tables, catalogs, derived or private parameters can't be downloaded, only
+  that folder is missing, with a warning saying to retry with ``spz.update_inventories()``. It raised an
+  ``AttributeError``, which disabled AMDA when it started.
 
 1.10.0 (2026-11-26)
 -------------------
