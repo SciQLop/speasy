@@ -79,6 +79,49 @@ class PrivateListsAreCachedPerUser(unittest.TestCase):
                 self.assertEqual(getattr(spz.amda, getter)(), f"list of {user}")
 
 
+_USER_TREES = {
+    "_get_user_timetables_tree": ("<timetabList/>", "MyTimeTables"),
+    "_get_user_catalogs_tree": ("<catalogList/>", "MyCatalogs"),
+    "_get_derived_parameter_tree": ("<ws><paramList/></ws>", "DerivedParameters"),
+    "_get_private_parameter_tree": ("<dataRoot><dataCenter name='AMDA'/></dataRoot>", "PrivateParameters"),
+}
+
+
+def _user_tree_nodes(root) -> dict:
+    return {"MyTimeTables": root.TimeTables.__dict__.get("MyTimeTables"),
+            "MyCatalogs": root.Catalogs.__dict__.get("MyCatalogs"),
+            "DerivedParameters": root.__dict__.get("DerivedParameters"),
+            "PrivateParameters": root.__dict__.get("PrivateParameters")}
+
+
+@ddt
+class FailedUserTreeRequest(unittest.TestCase):
+    """A user's list that can't be downloaded (the request returns None) must cost only its own node, not the
+    whole private inventory: it raised AttributeError, which disabled AMDA when it started."""
+
+    @data(*_USER_TREES)
+    def test_only_the_failed_list_is_missing_and_the_user_is_told(self, failing):
+        from speasy.core.inventory.indexes import SpeasyIndex
+        root = SpeasyIndex(name="amda", provider="amda", uid="amda")
+        root.TimeTables = SpeasyIndex(name="TimeTables", provider="amda", uid="TimeTables")
+        root.Catalogs = SpeasyIndex(name="Catalogs", provider="amda", uid="Catalogs")
+        # On AMDA's own class, below its per-user caches, so an earlier real list can't answer instead.
+        getters = {name: mock.patch.object(type(spz.amda), name,
+                                           lambda provider, xml=(None if name == failing else xml): xml)
+                   for name, (xml, _) in _USER_TREES.items()}
+        with mock.patch.object(spz.amda.client, "credential_are_valid", return_value=True), \
+                getters["_get_user_timetables_tree"], getters["_get_user_catalogs_tree"], \
+                getters["_get_derived_parameter_tree"], getters["_get_private_parameter_tree"], \
+                self.assertWarnsRegex(UserWarning, r"could not be downloaded.*spz\.update_inventories\(\)"):
+            spz.amda.build_private_inventory(root)
+        nodes = _user_tree_nodes(root)
+        missing = _USER_TREES[failing][1]
+        self.assertIsNone(nodes.pop(missing))
+        for name, node in nodes.items():
+            with self.subTest(node=name):
+                self.assertIsNotNone(node)
+
+
 class FailedRequestsSayWhy(unittest.TestCase):
     """AMDA failures used to be logged at debug level only, so a FailedChunkedRequest came with no reason."""
     start, stop = datetime(2020, 1, 1, tzinfo=timezone.utc), datetime(2020, 1, 1, 1, tzinfo=timezone.utc)
