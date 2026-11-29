@@ -90,6 +90,23 @@ class CacheItem:
             return False
 
 
+def add_or_get(cache, key: str, value, expire=None, tag: Optional[str] = None):
+    """Stores ``value`` under ``key`` unless an entry is there, and returns the entry that is there now: ``value``
+    or the other one, never None.
+
+    pysciqlop-cache's get (and ``in``) report an expired entry as missing, while its add refuses the key until the
+    background reaper deletes the row, about a second later. An entry this process can't unpickle is missing for get
+    too. Either way the entry is dead, so it is deleted and the add retried: the loop ends once the add succeeds or
+    another process holds a live entry."""
+    while True:
+        if cache.add(key, value, expire=expire, tag=tag):
+            return value
+        entry = cache.get(key)
+        if entry is not None:
+            return entry
+        cache.drop(key)
+
+
 def _is_already_sciqlop_cache_layout(p: Path) -> bool:
     return (p / "sciqlop-cache.db").is_file() or bool(list(p.glob("*/sciqlop-cache.db")))
 

@@ -14,7 +14,7 @@ from speasy.core.inventory.indexes import ParameterIndex
 from speasy.products.variable import merge as merge_variables, to_dictionary, from_dictionary
 from ._request_locker import PendingRequest
 from ._instance import _cache
-from .cache import CacheItem, Cache
+from .cache import CacheItem, Cache, add_or_get
 from ..platform import is_running_on_wasm
 
 log = logging.getLogger(__name__)
@@ -289,19 +289,12 @@ class _Cacheable:
         If it is from another thread, the caller should wait for the data to be available in the cache.
         """
         key = self.entry_name(self.prefix, product, fragment.isoformat(), **kwargs)
-        # Optimistic lock acquisition, the following get will either return a CacheItem or a PendingRequest
-        # it's up to the caller to check which one it is and if it's a PendingRequest to check if it's from
-        # the current thread or not
-        self.cache.add(key, PendingRequest(), expire=self.deduplication_timeout)
-        entry = self.cache.get(key)
+        # Optimistic lock acquisition: either the cached CacheItem or a PendingRequest, ours or another thread's.
+        entry = add_or_get(self.cache, key, PendingRequest(), expire=self.deduplication_timeout)
         if not isinstance(entry, (CacheItem, PendingRequest)):
-            # A pre-existing entry could not be deserialized (Cache.get() already logged it and
-            # reported a miss) -- add() above was then a no-op since the unreadable entry still
-            # occupied the key. Drop it and retry so the caller gets a real PendingRequest instead
-            # of a value that would crash one line later in is_up_to_date()'s attribute access.
-            self.drop_cache_entry(fragment, product, **kwargs)
-            self.cache.add(key, PendingRequest(), expire=self.deduplication_timeout)
-            entry = self.cache.get(key)
+            # Something else under a fragment key: replace it by our lock rather than hand it to is_up_to_date().
+            self.cache.drop(key)
+            entry = add_or_get(self.cache, key, PendingRequest(), expire=self.deduplication_timeout)
         return entry
 
     def get_from_cache(self, fragment, product, version, prefer_cache=False, wait_for_pending=True, **kwargs) -> \
