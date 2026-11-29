@@ -5,14 +5,13 @@ import numpy as np
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import List, NamedTuple, Tuple, Optional, Union
-from time import sleep
 
 from speasy import SpeasyVariable
 from speasy.core import progress_bar, randomized_map
 from speasy.core.datetime_range import DateTimeRange
 from speasy.core.inventory.indexes import ParameterIndex
 from speasy.products.variable import merge as merge_variables, to_dictionary, from_dictionary
-from ._request_locker import PendingRequest
+from ._request_locker import PendingRequest, lock_expiry, wait_for_lock
 from ._instance import _cache
 from .cache import CacheItem, Cache, add_or_get
 from ..platform import is_running_on_wasm
@@ -143,6 +142,13 @@ def filter_requests_locked_by_others(requests: List[Union[PendingRequest, Speasy
                                      fragments: List[datetime]) -> List[datetime]:
     return [fragment for request, fragment in zip(requests, fragments) if
             isinstance(request, PendingRequest) and not request.is_from_current_thread]
+
+
+def _split_taken_over(fragments: List[datetime], waited: list) -> Tuple[list, List[datetime]]:
+    """Splits what waiting on other threads gave: data (or None), and the fragments whose dead lock this thread took
+    over and must now fetch."""
+    taken_over = [fragment for fragment, result in zip(fragments, waited) if isinstance(result, PendingRequest)]
+    return [result for result in waited if not isinstance(result, PendingRequest)], taken_over
 
 
 def _trim_to_range(chunk: Union[SpeasyVariable, PendingRequest], dt_range: DateTimeRange):
@@ -290,24 +296,23 @@ class _Cacheable:
         """
         key = self.entry_name(self.prefix, product, fragment.isoformat(), **kwargs)
         # Optimistic lock acquisition: either the cached CacheItem or a PendingRequest, ours or another thread's.
-        entry = add_or_get(self.cache, key, PendingRequest(), expire=self.deduplication_timeout)
+        entry = add_or_get(self.cache, key, PendingRequest(), expire=lock_expiry(self.deduplication_timeout))
         if not isinstance(entry, (CacheItem, PendingRequest)):
             # Something else under a fragment key: replace it by our lock rather than hand it to is_up_to_date().
             self.cache.drop(key)
-            entry = add_or_get(self.cache, key, PendingRequest(), expire=self.deduplication_timeout)
+            entry = add_or_get(self.cache, key, PendingRequest(), expire=lock_expiry(self.deduplication_timeout))
         return entry
 
     def get_from_cache(self, fragment, product, version, prefer_cache=False, wait_for_pending=True, **kwargs) -> \
-        Optional[
-            SpeasyVariable]:
+        Optional[SpeasyVariable | PendingRequest]:
+        """The cached fragment, or None. Waiting on another thread's lock can end with this thread's own lock: the
+        owner died or timed out and this thread took over, so the caller must fetch the fragment."""
         entry = self.get_cache_entry(fragment, product, **kwargs)
-        if isinstance(entry, PendingRequest) and wait_for_pending:
-            while isinstance(entry, PendingRequest) and not entry.is_from_current_thread:
-                if entry.has_timed_out(self.deduplication_timeout):
-                    entry = None
-                    break
-                sleep(.001)
-                entry = self.get_cache_entry(fragment, product, **kwargs)
+        if isinstance(entry, PendingRequest) and not entry.is_from_current_thread and wait_for_pending:
+            key = self.entry_name(self.prefix, product, fragment.isoformat(), **kwargs)
+            entry = wait_for_lock(self.cache, key, entry, self.deduplication_timeout, poll=.001)
+            if isinstance(entry, PendingRequest):
+                return entry
         if isinstance(entry, CacheItem):
             if (is_up_to_date(entry, version) or prefer_cache) and not _should_discard(entry, self.discard_rules):
                 try:
@@ -419,8 +424,21 @@ class Cacheable(object):
                 self._cache.drop_cache_entry(fragment, product, **kwargs)
             raise e
 
-    def _retrieve_concurrently_requested_fragments(self, fragments: List[datetime], product: str, version, **kwargs):
-        return [self._cache.get_from_cache(fragment, product, version, **kwargs) for fragment in fragments]
+    def _fetch_fragment_groups(self, groups, fragment_duration, get_data, wrapped_self, product, version, **kwargs):
+        if not groups:
+            return []
+        return randomized_map(self._get_and_wb_fragment_group, groups, fragment_duration, get_data, wrapped_self,
+                              product, version, **kwargs)
+
+    def _retrieve_concurrently_requested_fragments(self, fragments: List[datetime], fragment_duration, get_data,
+                                                   wrapped_self, product: str, version, **kwargs):
+        """Waits for the fragments other threads are fetching, and fetches those whose lock died: this thread
+        took them over."""
+        waited, taken_over = _split_taken_over(
+            fragments, [self._cache.get_from_cache(fragment, product, version, **kwargs) for fragment in fragments])
+        return waited + self._fetch_fragment_groups(group_contiguous_fragments(taken_over, fragment_duration),
+                                                    fragment_duration, get_data, wrapped_self, product, version,
+                                                    **kwargs)
 
     def _lookup_fragments(self, fragments, fragment_duration, dt_range, product, version, prefer_cache,
                           force_refresh, **kwargs):
@@ -444,12 +462,10 @@ class Cacheable(object):
         data_chunks, missing_fragments_for_me, locked_by_others = self._lookup_fragments(
             fragments, fragment_duration, dt_range, product, version, prefer_cache, force_refresh, **kwargs)
 
-        if len(missing_fragments_for_me):
-            data_chunks += randomized_map(self._get_and_wb_fragment_group, missing_fragments_for_me,
-                                          fragment_duration, get_data, wrapped_self,
-                                          product, version, **kwargs)
-
-        data_chunks += self._retrieve_concurrently_requested_fragments(locked_by_others, product, version, **kwargs)
+        data_chunks += self._fetch_fragment_groups(missing_fragments_for_me, fragment_duration, get_data,
+                                                   wrapped_self, product, version, **kwargs)
+        data_chunks += self._retrieve_concurrently_requested_fragments(locked_by_others, fragment_duration, get_data,
+                                                                       wrapped_self, product, version, **kwargs)
 
         return merge_variables(_hand_over_trimmed(data_chunks, dt_range))
 
@@ -586,10 +602,16 @@ class UnversionedProviderCache(object):
             self._release(group, product, **kwargs)
             raise
 
-    def _wait_for_others(self, fragments: List[datetime], product, **kwargs) -> List[Optional[SpeasyVariable]]:
+    def _wait_for_others(self, fragments: List[datetime], product, fragment_duration,
+                         **kwargs) -> Tuple[List[Optional[SpeasyVariable]], List[List[_Fetch]]]:
+        """What other threads fetched, and the groups of fragments whose dead lock this thread took over."""
         # prefer_cache: whatever the other caller just wrote is as fresh as this request can get.
-        return [self._cache.get_from_cache(fragment, product, self.version, prefer_cache=True, **kwargs)
-                for fragment in fragments]
+        waited, taken_over = _split_taken_over(
+            fragments, [self._cache.get_from_cache(fragment, product, self.version, prefer_cache=True, **kwargs)
+                        for fragment in fragments])
+        return waited, group_fragments_if(
+            [_Fetch(fragment, None) for fragment in taken_over],
+            lambda previous, current: (previous.fragment + fragment_duration * 1.01) > current.fragment)
 
     @staticmethod
     def _get_data_without_cache(self, get_data, wrapped_self, product, start_time, stop_time, **kwargs):
@@ -605,12 +627,21 @@ class UnversionedProviderCache(object):
         data_chunks, fetch_groups, waiting = self.split_fragments(fragments, product, fragment_duration,
                                                                   prefer_cache=prefer_cache,
                                                                   force_refresh=force_refresh, **kwargs)
-        for group in progress_bar(leave=False, desc="Downloading missing or outdated fragments", **kwargs)(
-            fetch_groups):
-            data_chunks += self._fetch_group(get_data, wrapped_self, product, group, fragment_duration,
-                                             force_refresh, **kwargs)
-        data_chunks += self._wait_for_others(waiting, product, **kwargs)
+        data_chunks += self._fetch_groups(get_data, wrapped_self, product, fetch_groups, fragment_duration,
+                                          force_refresh, **kwargs)
+        waited, taken_over = self._wait_for_others(waiting, product, fragment_duration, **kwargs)
+        data_chunks += waited
+        data_chunks += self._fetch_groups(get_data, wrapped_self, product, taken_over, fragment_duration,
+                                          force_refresh, **kwargs)
         return merge_variables(_hand_over_trimmed(data_chunks, dt_range))
+
+    def _fetch_groups(self, get_data, wrapped_self, product, groups: List[List[_Fetch]], fragment_duration,
+                      force_refresh, **kwargs) -> List[SpeasyVariable]:
+        chunks = []
+        for group in progress_bar(leave=False, desc="Downloading missing or outdated fragments", **kwargs)(groups):
+            chunks += self._fetch_group(get_data, wrapped_self, product, group, fragment_duration, force_refresh,
+                                        **kwargs)
+        return chunks
 
     def __call__(self, get_data):
         @wraps(get_data)
