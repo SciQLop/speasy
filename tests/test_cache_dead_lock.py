@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -15,6 +16,7 @@ from speasy.core import epoch_to_datetime64
 from speasy.core.cache import Cache, CacheCall, Cacheable, UnversionedProviderCache
 from speasy.core.cache._function_cache import make_key_from_args
 from speasy.core.cache._providers_caches import _Cacheable
+from speasy.core.cache import _request_locker
 from speasy.core.cache._request_locker import PendingRequest
 from speasy.core.datetime_range import DateTimeRange
 from speasy.products.variable import DataContainer, SpeasyVariable, VariableTimeAxis
@@ -104,6 +106,18 @@ class Provider:
 CACHES = {"versioned": "deadlock_v", "unversioned": "deadlock_u"}
 
 
+# A dead owner is seen at once only where /proc tells whether a thread exists (Linux). Elsewhere its lock is taken over
+# once it times out, which the timed-out tests below cover on every OS.
+DEAD_OWNERS_SEEN = _request_locker._HOST is not None
+LINUX_ONLY = "a dead owner is detected through /proc, on Linux only; elsewhere its lock is taken over once it " \
+             "times out (the timed_out tests)"
+
+
+def timed_out_lock() -> PendingRequest:
+    """Never released and older than every timeout: dead on every OS, whatever /proc can tell."""
+    return lock_owned_by(dead_thread_id(), TIMED_OUT)
+
+
 class FragmentLockTakeover(unittest.TestCase):
     def setUp(self):
         self.provider = Provider()
@@ -112,6 +126,7 @@ class FragmentLockTakeover(unittest.TestCase):
         get_data = getattr(self.provider, kind)
         return run_in_threads(lambda: get_data(product, START, STOP), count=waiters)
 
+    @unittest.skipUnless(DEAD_OWNERS_SEEN, LINUX_ONLY)
     def test_a_lock_whose_owner_died_is_taken_over_without_waiting_the_timeout(self):
         for kind, prefix in CACHES.items():
             with self.subTest(kind):
@@ -133,11 +148,11 @@ class FragmentLockTakeover(unittest.TestCase):
                 self.assertEqual(self.provider.calls, 1)
                 self.provider.calls = 0
 
-    def test_two_waiters_on_a_dead_lock_fetch_once(self):
+    def test_two_waiters_on_a_timed_out_lock_fetch_once(self):
         for kind, prefix in CACHES.items():
             with self.subTest(kind):
                 product = f"two_waiters_{kind}"
-                plant_fragment_locks(prefix, product, lock_owned_by(dead_thread_id()))
+                plant_fragment_locks(prefix, product, timed_out_lock())
                 results = self._request(kind, product, waiters=2)
                 self.assertTrue(all(r is not None for r in results))
                 self.assertEqual(self.provider.calls, 1)
@@ -164,7 +179,9 @@ class FragmentLockTakeover(unittest.TestCase):
 class FunctionCacheLockTakeover(unittest.TestCase):
     """CacheCall waits on the request locker; two waiters on a dead lock used to both compute, after its timeout."""
 
-    def test_two_waiters_on_a_dead_lock_compute_once(self):
+    def _cached_with_lock(self, arg: str, lock: PendingRequest):
+        """CacheCall-wrapped ``compute``, with ``lock`` on its entry for ``arg``. Each test uses its own ``arg``: the
+        tests share the function, so a value cached by one would answer the other."""
         calls = []
         cache_call = CacheCall(cache_instance=cache, is_pure=True)
 
@@ -174,13 +191,22 @@ class FunctionCacheLockTakeover(unittest.TestCase):
             return f"value of {x}"
 
         cached = cache_call(compute)
-        from speasy.core.cache import _request_locker
-        key = "request_locker::" + cache_call._cache_entry_prefix + "/" + make_key_from_args("dead")
-        _request_locker._cache.set(key, lock_owned_by(dead_thread_id()), expire=3600)
+        key = "request_locker::" + cache_call._cache_entry_prefix + "/" + make_key_from_args(arg)
+        _request_locker._cache.set(key, lock, expire=3600)
         self.addCleanup(_request_locker._cache.drop, key)
-        results = run_in_threads(lambda: cached("dead"), count=2)
-        self.assertEqual(results, ["value of dead"] * 2)
-        self.assertEqual(calls, ["dead"])
+        return cached, calls
+
+    def test_two_waiters_on_a_timed_out_lock_compute_once(self):
+        cached, calls = self._cached_with_lock("timed out", timed_out_lock())
+        results = run_in_threads(lambda: cached("timed out"), count=2)
+        self.assertEqual(results, ["value of timed out"] * 2)
+        self.assertEqual(calls, ["timed out"])
+
+    @unittest.skipUnless(DEAD_OWNERS_SEEN, LINUX_ONLY)
+    def test_a_lock_whose_owner_died_is_taken_over_without_waiting_the_timeout(self):
+        cached, calls = self._cached_with_lock("dead owner", lock_owned_by(dead_thread_id()))
+        self.assertEqual(run_in_threads(lambda: cached("dead owner")), ["value of dead owner"])
+        self.assertEqual(calls, ["dead owner"])
 
 
 class DeadOwnerDetection(unittest.TestCase):
@@ -191,6 +217,14 @@ class DeadOwnerDetection(unittest.TestCase):
         lock = lock_owned_by(dead_thread_id())
         del lock._owner_host
         self.assertFalse(lock.owner_is_gone())
+
+    def test_where_proc_cannot_tell_a_dead_owner_is_not_judged_gone(self):
+        """What macOS, Windows and wasm do: the lock of a dead owner only dies by timing out."""
+        with mock.patch.object(_request_locker, "_HOST", None):
+            lock = lock_owned_by(dead_thread_id())
+            self.assertFalse(lock.owner_is_gone())
+            self.assertFalse(lock.is_dead(timeout=600))
+            self.assertTrue(lock_owned_by(dead_thread_id(), TIMED_OUT).is_dead(timeout=600))
 
 
 if __name__ == "__main__":
