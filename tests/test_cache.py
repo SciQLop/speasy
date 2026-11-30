@@ -1,10 +1,10 @@
-import contextlib
 import operator
 import os
 import pickle
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -563,58 +563,74 @@ class CacheResilientToUnreadableEntries(unittest.TestCase):
         self.assertIsInstance(entry, PendingRequest)
 
 
-class ExpiredButNotYetReapedEntry(unittest.TestCase):
-    """pysciqlop-cache's get and ``in`` treat an expired row as missing, but its add still refuses the key until
-    the background reaper deletes the row, about a second later. A fragment lock left by a process that died
-    expires that way, at the very moment waiters give up on it: the next lookup of that fragment got None and
-    crashed in is_up_to_date ('NoneType' object has no attribute 'is_expired')."""
+class LockLookupRightAfterADeadLockExpired(unittest.TestCase):
+    """A fragment lock left by a process that died expires at the very moment its waiters give up on it, so the next
+    lookup of that key comes right after the expiry, before the cache's background reaper deletes the row (it runs
+    about once a second). Up to pysciqlop-cache 0.4.3, add() still refused that key while get() and ``in`` already
+    reported it missing: the fragment lookup got None and crashed in is_up_to_date ('NoneType' object has no attribute
+    'is_expired'), and the request locker retried until the reaper ran. Speasy's add_or_get deletes the dead row;
+    pysciqlop-cache 0.4.4 treats an expired key as absent for add() too.
+
+    These tests force that moment every time: the lock expires inside an open transaction, which keeps the reaper
+    out, and the lookup runs before the transaction ends."""
+
+    KEY = "amda/imf/2017-12-01T12:00:00+00:00"
 
     def setUp(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         self.cache = Cache(tmp)
 
-    def _in_the_window(self, key) -> bool:
+    def _right_after_a_dead_lock_expired(self, lookup):
+        """Runs ``lookup()`` in a thread of its own, just after a dead process's lock on KEY expired, with the
+        reaper kept out. A lookup still retrying after 10 s fails the test instead of hanging it."""
         from speasy.core.cache._request_locker import PendingRequest
         dead_lock = PendingRequest()
-        dead_lock._pid = -1  # owned by a thread of another (dead) process
-        self.cache.set(key, dead_lock, expire=0.01)
-        time.sleep(0.03)
-        return self.cache.get(key) is None and key not in self.cache and not self.cache.add(key, "probe")
+        dead_lock._pid = -1  # owned by a thread of another, dead, process
+        outcome = {}
 
-    def _lookup_in_the_window(self, lookup, in_transaction=True):
-        """Runs ``lookup(key)`` while ``key`` is expired but not reaped; retries with a new key when the reaper
-        got there first. Fragment lookups run in a transaction, as in the providers' cache, which also keeps the
-        reaper out; the request locker runs without one."""
-        for attempt in range(50):
-            key = f"amda/imf/{attempt}"
-            with self.cache.transact(key) if in_transaction else contextlib.nullcontext():
-                if self._in_the_window(key):
-                    return lookup(key)
-        self.skipTest("the reaper always removed the expired row first")
+        def run():
+            try:
+                with self.cache.transact(self.KEY):
+                    self.cache.set(self.KEY, dead_lock, expire=0.01)
+                    time.sleep(0.03)
+                    outcome["result"] = lookup()
+            except BaseException as e:  # raised again in the test's thread
+                outcome["error"] = e
 
-    def test_a_fragment_lookup_locks_the_fragment_for_this_thread(self):
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(10)
+        if thread.is_alive():
+            self.fail("the lookup was still retrying after 10 s")
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome["result"]
+
+    def test_the_fragment_lookup_locks_the_fragment_for_this_thread(self):
         from speasy.core.cache._providers_caches import _Cacheable
         from speasy.core.cache._request_locker import PendingRequest
 
-        def lookup(key):
-            cacheable = _Cacheable(prefix="amda", cache_instance=self.cache, entry_name=lambda *a, **k: key)
-            return cacheable.get_or_lock_from_cache(start_date, "imf", version=None)
+        def lookup():
+            cacheable = _Cacheable(prefix="amda", cache_instance=self.cache, entry_name=lambda *a, **k: self.KEY)
+            entry = cacheable.get_or_lock_from_cache(start_date, "imf", version=None)
+            return entry, isinstance(entry, PendingRequest) and entry.is_from_current_thread
 
-        entry = self._lookup_in_the_window(lookup)
+        entry, mine = self._right_after_a_dead_lock_expired(lookup)
         self.assertIsInstance(entry, PendingRequest)
-        self.assertTrue(entry.is_from_current_thread)
+        self.assertTrue(mine)
 
-    def test_the_request_locker_takes_the_lock_without_spinning(self):
+    def test_the_request_locker_takes_the_lock_at_once(self):
         from speasy.core.cache import _request_locker
 
-        def lookup(key):
+        def lookup():
             with mock.patch.object(_request_locker, "_cache", self.cache), \
                     mock.patch.object(Cache, "add", autospec=True, side_effect=Cache.add) as add:
-                return _request_locker._try_acquire_lock(key, timeout=30), add.call_count
+                lock = _request_locker._try_acquire_lock(self.KEY, timeout=30)
+                return lock.is_from_current_thread, add.call_count
 
-        lock, add_calls = self._lookup_in_the_window(lookup, in_transaction=False)
-        self.assertTrue(lock.is_from_current_thread)
+        mine, add_calls = self._right_after_a_dead_lock_expired(lookup)
+        self.assertTrue(mine)
         self.assertLessEqual(add_calls, 2)
 
 
