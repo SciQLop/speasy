@@ -14,6 +14,11 @@ Bug fixes:
   ``gomi`` counts carry ``DISPLAY_TYPE`` spectrogram, on the inventory node and the data. SciQLop drew them as one
   line per bin.
 
+Dependencies:
+
+* pysciqlop-cache 0.4.4 or later: it treats an expired entry as absent when adding one, which removes the cause of
+  the cache crash above (same on-disk layout, no migration).
+
 1.10.0 (2026-11-26)
 -------------------
 
