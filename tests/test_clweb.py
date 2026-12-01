@@ -23,3 +23,16 @@ class ClwebCapabilities(unittest.TestCase):
         from speasy.data_providers.clweb.ws import clweb_capabilities
         self.assertCountEqual(clweb_capabilities, [ImpexEndpoint.OBSTREE, ImpexEndpoint.GETPARAM,
                                                    ImpexEndpoint.LISTTT, ImpexEndpoint.GETTT])
+
+
+class ClwebInventory(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_inventory_has_parameters(self):
+        self.assertGreater(len(self.clweb.flat_inventory.parameters), 0)
+
+    def test_inventory_has_timetables(self):
+        self.assertGreater(len(self.clweb.flat_inventory.timetables), 0)
