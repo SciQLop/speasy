@@ -6,3 +6,4 @@ from .generic_archive import GenericArchive
 from .uiowa_eph_tool import UiowaEphTool
 from .cdpp3dview import Cdpp3dViewWebservice
 from .hapi import HapiWebservice
+from .clweb import ClwebWebservice
