@@ -332,6 +332,12 @@ amda = ConfigSection("AMDA",
                          "default": "CDF_ISTP"}
                      )
 
+clweb = ConfigSection("CLWEB",
+                      entry_point={
+                          "default": "https://clweb.irap.omp.eu",
+                          "description": "CLWeb server address, the Impex pages such as getParameter.php are at its root."}
+                      )
+
 csa = ConfigSection("CSA",
                     output_format={
                         "default": "CEF",
