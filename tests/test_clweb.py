@@ -1,5 +1,8 @@
 """Tests for the CLWeb provider."""
+import os
 import unittest
+
+_HERE_ = os.path.dirname(os.path.abspath(__file__))
 
 
 class ClwebImport(unittest.TestCase):
@@ -36,3 +39,16 @@ class ClwebInventory(unittest.TestCase):
 
     def test_inventory_has_timetables(self):
         self.assertGreater(len(self.clweb.flat_inventory.timetables), 0)
+
+
+class ClwebInventoryParsing(unittest.TestCase):
+    def test_parser_keeps_every_parameter_of_the_xml(self):
+        from speasy.core.impex.parser import ImpexXMLParser
+        from speasy.core.inventory import ProviderInventory
+        from speasy.data_providers.clweb.ws import clweb_name_mapping
+        with open(os.path.join(_HERE_, 'resources', 'clweb_tree.xml')) as xml_file:
+            xml = xml_file.read()
+        root = ImpexXMLParser.parse(xml, 'clweb', clweb_name_mapping)
+        inventory = ProviderInventory()
+        inventory.update(root)
+        self.assertEqual(len(inventory.parameters), xml.count('<parameter '))

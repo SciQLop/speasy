@@ -4,6 +4,11 @@ from ...core.impex import ImpexEndpoint, ImpexProvider
 
 clweb_capabilities = [ImpexEndpoint.OBSTREE, ImpexEndpoint.GETPARAM, ImpexEndpoint.LISTTT, ImpexEndpoint.GETTT]
 
+clweb_name_mapping = {
+    "parameterGroup": "name",
+    "parameter": "xmlid",
+}
+
 
 @register_provider
 class ClwebWebservice(ImpexProvider):
@@ -12,4 +17,4 @@ class ClwebWebservice(ImpexProvider):
 
     def __init__(self):
         ImpexProvider.__init__(self, provider_name=self.NAME, server_url=clweb_cfg.entry_point(),
-                               capabilities=clweb_capabilities)
+                               capabilities=clweb_capabilities, name_mapping=clweb_name_mapping)
