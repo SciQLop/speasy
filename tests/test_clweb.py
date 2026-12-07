@@ -52,3 +52,16 @@ class ClwebInventoryParsing(unittest.TestCase):
         inventory = ProviderInventory()
         inventory.update(root)
         self.assertEqual(len(inventory.parameters), xml.count('<parameter '))
+
+
+class ClwebGetParameter(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_get_data_returns_the_orbit_as_a_variable(self):
+        from speasy.products import SpeasyVariable
+        var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+        self.assertIsInstance(var, SpeasyVariable)
+        self.assertEqual(var.values.shape, (144, 3))
