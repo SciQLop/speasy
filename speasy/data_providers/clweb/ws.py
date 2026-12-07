@@ -1,4 +1,10 @@
+import os
+import xml.etree.ElementTree as Et
+from types import SimpleNamespace
+
 from ...config import clweb as clweb_cfg
+from ...core.any_files import any_loc_open
+from ...core.datetime_range import DateTimeRange
 from ...core.dataprovider import register_provider
 from ...core.impex import ImpexEndpoint, ImpexProvider
 from ...core.impex.parser import to_xmlid
@@ -6,6 +12,7 @@ from ...core.inventory.indexes import SpeasyIndex
 from ...core import EnsureUTCDateTime
 from typing import Dict, Optional
 from ...products.variable import SpeasyVariable
+from ...products.timetable import TimeTable
 
 clweb_capabilities = [ImpexEndpoint.OBSTREE, ImpexEndpoint.GETPARAM, ImpexEndpoint.LISTTT, ImpexEndpoint.GETTT]
 
@@ -13,6 +20,16 @@ clweb_name_mapping = {
     "parameterGroup": "name",
     "parameter": "xmlid",
 }
+
+
+def clweb_load_timetable(filename: str) -> TimeTable:
+    # CLWeb declares its time FIELDs as char without arraysize, so astropy (used by impex load_timetable)
+    # reads one character per cell, e.g. '2'. Read the <TD> cells of each <TR> row directly instead.
+    with any_loc_open(filename) as votable:
+        root = Et.fromstring(votable.read())
+    rows = [[td.text for td in tr if td.tag.endswith('TD')] for tr in root.iter() if tr.tag.endswith('TR')]
+    return TimeTable(name=os.path.basename(filename), meta={},
+                     dt_ranges=[DateTimeRange(start, stop) for start, stop in rows])
 
 
 @register_provider
@@ -36,3 +53,12 @@ class ClwebWebservice(ImpexProvider):
     def _get_product_variables(self, product_id: str or SpeasyIndex, **kwargs):
         # CLWeb names the CDF variables after the inventory 'var' attribute, e.g. 'X_gsm_Rt.Y_gsm_Rt.Z_gsm_Rt'
         return self.flat_inventory.parameters[to_xmlid(product_id)].var.split('.')
+
+    def _dl_timetable(self, timetable_id: str, use_credentials=False, **kwargs):
+        # Same as ImpexProvider._dl_timetable, but reads the VOTable with clweb_load_timetable
+        url = self.client.get_timetable(timetable_id, use_credentials=use_credentials, **kwargs)
+        if url is None:
+            return None
+        timetable = clweb_load_timetable(url)
+        timetable.meta.update(self.flat_inventory.timetables.get(timetable_id, SimpleNamespace()).__dict__)
+        return timetable

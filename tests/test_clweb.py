@@ -54,6 +54,16 @@ class ClwebInventoryParsing(unittest.TestCase):
         self.assertEqual(len(inventory.parameters), xml.count('<parameter '))
 
 
+class ClwebTimetableParsing(unittest.TestCase):
+    def test_timetable_file_gives_its_two_intervals(self):
+        from datetime import datetime, timezone
+        from speasy.data_providers.clweb.ws import clweb_load_timetable
+        timetable = clweb_load_timetable(os.path.join(_HERE_, 'resources', 'clweb_timetable_test1.xml'))
+        self.assertEqual(len(timetable), 2)
+        self.assertEqual(timetable[0].start_time, datetime(2001, 2, 4, 19, 35, 37, tzinfo=timezone.utc))
+        self.assertEqual(timetable[1].stop_time, datetime(2001, 2, 4, 21, 57, 0, tzinfo=timezone.utc))
+
+
 class ClwebGetParameter(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

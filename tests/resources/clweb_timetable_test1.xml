@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<VOTABLE version="1.1" xmlns="http://www.ivoa.net/xml/VOTable/v1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<DESCRIPTION>
+
+</DESCRIPTION>
+<RESOURCE>
+<DESCRIPTION>
+
+</DESCRIPTION>
+<TABLE>
+<FIELD datatype="char" name="Start Time" ID="TimeIntervalStart" ucd="time.start">
+<DESCRIPTION>time tag for beginning of interval</DESCRIPTION>
+</FIELD>
+<FIELD datatype="char" name="Stop Time" ID="TimeIntervalStop" ucd="time.stop">
+<DESCRIPTION>time tag for end of interval</DESCRIPTION>
+</FIELD>
+<DATA>
+<TABLEDATA>
+<TR>
+<TD>2001-02-04T19:35:37</TD>
+<TD>2001-02-04T20:39:22</TD>
+</TR>
+<TR>
+<TD>2001-02-04T21:40:00</TD>
+<TD>2001-02-04T21:57:00</TD>
+</TR>
+</TABLEDATA>
+</DATA>
+</TABLE>
+</RESOURCE>
+</VOTABLE>
