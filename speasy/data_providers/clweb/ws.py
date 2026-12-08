@@ -4,15 +4,16 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 from ...config import clweb as clweb_cfg
-from ...core.cache import CacheCall, UnversionedProviderCache
+from ...core.cache import CACHE_ALLOWED_KWARGS, CacheCall, UnversionedProviderCache
 from ...core.http import is_server_up
 from ...core.any_files import any_loc_open
 from ...core.datetime_range import DateTimeRange
-from ...core.dataprovider import ParameterRangeCheck, register_provider
+from ...core.dataprovider import GET_DATA_ALLOWED_KWARGS, ParameterRangeCheck, register_provider
 from ...core.impex import ImpexEndpoint, ImpexProvider
 from ...core.impex.parser import to_xmlid
 from ...core.inventory.indexes import ComponentIndex, SpeasyIndex, TimetableIndex
-from ...core import EnsureUTCDateTime
+from ...core.proxy import PROXY_ALLOWED_KWARGS
+from ...core import AllowedKwargs, EnsureUTCDateTime
 from typing import Dict, Optional
 from ...products.variable import SpeasyVariable
 from ...products.timetable import TimeTable
@@ -52,6 +53,8 @@ class ClwebWebservice(ImpexProvider):
         return False
 
 
+    @AllowedKwargs(PROXY_ALLOWED_KWARGS + CACHE_ALLOWED_KWARGS + GET_DATA_ALLOWED_KWARGS +
+                   ['output_format', 'restricted_period'])
     @EnsureUTCDateTime()
     @ParameterRangeCheck()
     @UnversionedProviderCache(prefix="clweb", fragment_hours=lambda product: 12, cache_retention=timedelta(days=7))

@@ -202,3 +202,14 @@ class ClwebParameterRange(unittest.TestCase):
                                       disable_cache=True)
         self.assertIsNone(var)
         self.assertEqual(download.call_count, 0)
+
+
+class ClwebAllowedKwargs(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_misspelled_keyword_argument_is_refused(self):
+        with self.assertRaises(TypeError):
+            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19", disable_cach=True)
