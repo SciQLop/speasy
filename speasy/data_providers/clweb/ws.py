@@ -9,7 +9,7 @@ from ...core.datetime_range import DateTimeRange
 from ...core.dataprovider import register_provider
 from ...core.impex import ImpexEndpoint, ImpexProvider
 from ...core.impex.parser import to_xmlid
-from ...core.inventory.indexes import SpeasyIndex
+from ...core.inventory.indexes import ComponentIndex, SpeasyIndex
 from ...core import EnsureUTCDateTime
 from typing import Dict, Optional
 from ...products.variable import SpeasyVariable
@@ -62,6 +62,15 @@ class ClwebWebservice(ImpexProvider):
     def _get_product_variables(self, product_id: str or SpeasyIndex, **kwargs):
         # CLWeb names the CDF variables after the inventory 'var' attribute, e.g. 'X_gsm_Rt.Y_gsm_Rt.Z_gsm_Rt'
         return self.flat_inventory.parameters[to_xmlid(product_id)].var.split('.')
+
+    def get_component(self, component_id: str or ComponentIndex, start_time, stop_time,
+                      **kwargs) -> Optional[SpeasyVariable]:
+        # CLWeb components have no index1: their 'var' attribute is the name of a column of the parent parameter
+        component = self.to_index(to_xmlid(component_id))
+        var = self.get_data(component.parameter, start_time, stop_time, **kwargs)
+        if var is None:
+            return None
+        return var.filter_columns([component.var])
 
     def _dl_timetable(self, timetable_id: str, use_credentials=False, **kwargs):
         # Same as ImpexProvider._dl_timetable, but reads the VOTable with clweb_load_timetable

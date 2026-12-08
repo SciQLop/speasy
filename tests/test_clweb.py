@@ -99,3 +99,15 @@ class ClwebServerCheck(unittest.TestCase):
         with patch("speasy.data_providers.clweb.ws.is_server_up", return_value=False) as check:
             self.assertFalse(rd._is_server_up(ClwebWebservice))
         check.assert_called_once_with(url=clweb_cfg.entry_point())
+
+
+class ClwebGetComponent(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_get_data_on_a_component_keeps_its_column_only(self):
+        var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1)", "1995-08-18", "1995-08-19")
+        self.assertEqual(var.columns, ["X_gsm_Rt"])
+        self.assertEqual(var.values.shape, (144, 1))
