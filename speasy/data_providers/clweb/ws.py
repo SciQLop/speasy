@@ -3,6 +3,7 @@ import xml.etree.ElementTree as Et
 from types import SimpleNamespace
 
 from ...config import clweb as clweb_cfg
+from ...core.http import is_server_up
 from ...core.any_files import any_loc_open
 from ...core.datetime_range import DateTimeRange
 from ...core.dataprovider import register_provider
@@ -40,6 +41,14 @@ class ClwebWebservice(ImpexProvider):
     def __init__(self):
         ImpexProvider.__init__(self, provider_name=self.NAME, server_url=clweb_cfg.entry_point(),
                                capabilities=clweb_capabilities, name_mapping=clweb_name_mapping)
+    @staticmethod
+    def is_server_up():
+        try:
+            return is_server_up(url=clweb_cfg.entry_point())
+        except (Exception,):
+            pass
+        return False
+
 
     @EnsureUTCDateTime()
     def _get_parameter(self, product, start_time, stop_time,

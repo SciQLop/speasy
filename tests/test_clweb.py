@@ -88,3 +88,14 @@ class ClwebGetTimetable(unittest.TestCase):
         timetable = self.clweb.get_data("test1.xml")
         self.assertIsInstance(timetable, TimeTable)
         self.assertEqual(len(timetable), 2)
+
+
+class ClwebServerCheck(unittest.TestCase):
+    def test_dispatcher_sees_clweb_down_when_its_server_does_not_answer(self):
+        from unittest.mock import patch
+        from speasy.config import clweb as clweb_cfg
+        from speasy.core.requests_scheduling import request_dispatch as rd
+        from speasy.data_providers.clweb import ClwebWebservice
+        with patch("speasy.data_providers.clweb.ws.is_server_up", return_value=False) as check:
+            self.assertFalse(rd._is_server_up(ClwebWebservice))
+        check.assert_called_once_with(url=clweb_cfg.entry_point())
