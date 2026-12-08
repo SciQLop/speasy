@@ -124,3 +124,19 @@ class ClwebGetDataset(unittest.TestCase):
         dataset = self.clweb.get_data("INTERBALL-TAIL:EPHEMERIS:ORBIT_FM3I", "1995-08-18", "1995-08-19")
         self.assertIsInstance(dataset, Dataset)
         self.assertEqual(dataset["position in GSM"].values.shape, (144, 3))
+
+
+class ClwebParameterCache(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_same_get_data_twice_downloads_only_once(self):
+        from unittest.mock import patch
+        client = self.clweb.client
+        with patch.object(client, 'get_parameter', wraps=client.get_parameter) as download:
+            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+            downloads_after_first_call = download.call_count
+            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+        self.assertEqual(download.call_count, downloads_after_first_call)

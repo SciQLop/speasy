@@ -1,8 +1,10 @@
 import os
 import xml.etree.ElementTree as Et
+from datetime import timedelta
 from types import SimpleNamespace
 
 from ...config import clweb as clweb_cfg
+from ...core.cache import UnversionedProviderCache
 from ...core.http import is_server_up
 from ...core.any_files import any_loc_open
 from ...core.datetime_range import DateTimeRange
@@ -51,6 +53,7 @@ class ClwebWebservice(ImpexProvider):
 
 
     @EnsureUTCDateTime()
+    @UnversionedProviderCache(prefix="clweb", fragment_hours=lambda product: 12, cache_retention=timedelta(days=7))
     def _get_parameter(self, product, start_time, stop_time,
                        extra_http_headers: Dict or None = None, output_format: str or None = None,
                        restricted_period=False, **kwargs) -> \
