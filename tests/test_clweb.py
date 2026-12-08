@@ -19,6 +19,11 @@ class ClwebConfig(unittest.TestCase):
         from speasy.config import clweb as clweb_cfg
         self.assertEqual(clweb_cfg.entry_point.default, "https://clweb.irap.omp.eu")
 
+    def test_user_cache_retention_defaults_to_15_minutes(self):
+        from speasy.config import clweb as clweb_cfg
+        self.assertEqual(clweb_cfg.user_cache_retention.default, "900")
+        self.assertIsInstance(clweb_cfg.user_cache_retention(), int)
+
 
 class ClwebCapabilities(unittest.TestCase):
     def test_capabilities_are_the_four_documented_endpoints(self):
@@ -139,4 +144,45 @@ class ClwebParameterCache(unittest.TestCase):
             self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
             downloads_after_first_call = download.call_count
             self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+        self.assertEqual(download.call_count, downloads_after_first_call)
+
+
+class ClwebInventoryCache(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_obs_data_tree_is_downloaded_only_once(self):
+        from unittest.mock import patch
+        client = self.clweb.client
+        with patch.object(client, 'get_obs_data_tree', wraps=client.get_obs_data_tree) as download:
+            self.clweb._get_obs_data_tree()
+            downloads_after_first_call = download.call_count
+            self.clweb._get_obs_data_tree()
+        self.assertEqual(download.call_count, downloads_after_first_call)
+
+    def test_timetables_tree_is_downloaded_only_once(self):
+        from unittest.mock import patch
+        client = self.clweb.client
+        with patch.object(client, 'get_time_table_list', wraps=client.get_time_table_list) as download:
+            self.clweb._get_timetables_tree()
+            downloads_after_first_call = download.call_count
+            self.clweb._get_timetables_tree()
+        self.assertEqual(download.call_count, downloads_after_first_call)
+
+
+class ClwebTimetableCache(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_same_timetable_twice_downloads_only_once(self):
+        from unittest.mock import patch
+        client = self.clweb.client
+        with patch.object(client, 'get_timetable', wraps=client.get_timetable) as download:
+            self.clweb.get_timetable("test1.xml")
+            downloads_after_first_call = download.call_count
+            self.clweb.get_timetable("test1.xml")
         self.assertEqual(download.call_count, downloads_after_first_call)

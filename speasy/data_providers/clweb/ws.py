@@ -4,14 +4,14 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 from ...config import clweb as clweb_cfg
-from ...core.cache import UnversionedProviderCache
+from ...core.cache import CacheCall, UnversionedProviderCache
 from ...core.http import is_server_up
 from ...core.any_files import any_loc_open
 from ...core.datetime_range import DateTimeRange
 from ...core.dataprovider import register_provider
 from ...core.impex import ImpexEndpoint, ImpexProvider
 from ...core.impex.parser import to_xmlid
-from ...core.inventory.indexes import ComponentIndex, SpeasyIndex
+from ...core.inventory.indexes import ComponentIndex, SpeasyIndex, TimetableIndex
 from ...core import EnsureUTCDateTime
 from typing import Dict, Optional
 from ...products.variable import SpeasyVariable
@@ -67,6 +67,14 @@ class ClwebWebservice(ImpexProvider):
         # CLWeb names the CDF variables after the inventory 'var' attribute, e.g. 'X_gsm_Rt.Y_gsm_Rt.Z_gsm_Rt'
         return self.flat_inventory.parameters[to_xmlid(product_id)].var.split('.')
 
+    @CacheCall(cache_retention=24 * 60 * 60, is_pure=True)
+    def _get_obs_data_tree(self) -> str or None:
+        return super()._get_obs_data_tree()
+
+    @CacheCall(cache_retention=clweb_cfg.user_cache_retention(), is_pure=True)
+    def _get_timetables_tree(self) -> str or None:
+        return super()._get_timetables_tree()
+
     def get_component(self, component_id: str or ComponentIndex, start_time, stop_time,
                       **kwargs) -> Optional[SpeasyVariable]:
         # CLWeb components have no index1: their 'var' attribute is the name of a column of the parent parameter
@@ -75,6 +83,10 @@ class ClwebWebservice(ImpexProvider):
         if var is None:
             return None
         return var.filter_columns([component.var])
+
+    @CacheCall(cache_retention=clweb_cfg.user_cache_retention(), is_pure=True)
+    def get_timetable(self, timetable_id: str or TimetableIndex, **kwargs) -> Optional[TimeTable]:
+        return super().get_timetable(timetable_id, **kwargs)
 
     def _dl_timetable(self, timetable_id: str, use_credentials=False, **kwargs):
         # Same as ImpexProvider._dl_timetable, but reads the VOTable with clweb_load_timetable
