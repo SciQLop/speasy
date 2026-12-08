@@ -56,7 +56,8 @@ class ClwebWebservice(ImpexProvider):
                        restricted_period=False, **kwargs) -> \
         Optional[
             SpeasyVariable]:
-        return super()._get_parameter(product, start_time, stop_time, extra_http_headers=extra_http_headers,
+        
+        return super()._get_parameter(to_xmlid(product), start_time, stop_time, extra_http_headers=extra_http_headers,
                                       output_format=output_format, restricted_period=restricted_period, **kwargs)
 
     def _get_product_variables(self, product_id: str or SpeasyIndex, **kwargs):

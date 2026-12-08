@@ -111,3 +111,16 @@ class ClwebGetComponent(unittest.TestCase):
         var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1)", "1995-08-18", "1995-08-19")
         self.assertEqual(var.columns, ["X_gsm_Rt"])
         self.assertEqual(var.values.shape, (144, 1))
+
+
+class ClwebGetDataset(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_get_data_on_a_dataset_gives_each_of_its_parameters(self):
+        from speasy.products import Dataset
+        dataset = self.clweb.get_data("INTERBALL-TAIL:EPHEMERIS:ORBIT_FM3I", "1995-08-18", "1995-08-19")
+        self.assertIsInstance(dataset, Dataset)
+        self.assertEqual(dataset["position in GSM"].values.shape, (144, 3))
