@@ -8,7 +8,7 @@ from ...core.cache import CacheCall, UnversionedProviderCache
 from ...core.http import is_server_up
 from ...core.any_files import any_loc_open
 from ...core.datetime_range import DateTimeRange
-from ...core.dataprovider import register_provider
+from ...core.dataprovider import ParameterRangeCheck, register_provider
 from ...core.impex import ImpexEndpoint, ImpexProvider
 from ...core.impex.parser import to_xmlid
 from ...core.inventory.indexes import ComponentIndex, SpeasyIndex, TimetableIndex
@@ -53,6 +53,7 @@ class ClwebWebservice(ImpexProvider):
 
 
     @EnsureUTCDateTime()
+    @ParameterRangeCheck()
     @UnversionedProviderCache(prefix="clweb", fragment_hours=lambda product: 12, cache_retention=timedelta(days=7))
     def _get_parameter(self, product, start_time, stop_time,
                        extra_http_headers: Dict or None = None, output_format: str or None = None,

@@ -186,3 +186,19 @@ class ClwebTimetableCache(unittest.TestCase):
             downloads_after_first_call = download.call_count
             self.clweb.get_timetable("test1.xml")
         self.assertEqual(download.call_count, downloads_after_first_call)
+
+
+class ClwebParameterRange(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from speasy.data_providers.clweb import ClwebWebservice
+        cls.clweb = ClwebWebservice()
+
+    def test_get_data_outside_the_parameter_range_does_not_ask_clweb(self):
+        from unittest.mock import patch
+        client = self.clweb.client
+        with patch.object(client, 'get_parameter', wraps=client.get_parameter) as download:
+            var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1990-01-01", "1990-01-02",
+                                      disable_cache=True)
+        self.assertIsNone(var)
+        self.assertEqual(download.call_count, 0)
