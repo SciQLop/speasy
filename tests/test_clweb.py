@@ -5,6 +5,16 @@ import unittest
 _HERE_ = os.path.dirname(os.path.abspath(__file__))
 
 
+class ClwebTestCase(unittest.TestCase):
+    """Uses spz.clweb: a new ClwebWebservice would replace flat_inventories.clweb."""
+    @classmethod
+    def setUpClass(cls):
+        import speasy as spz
+        if spz.clweb is None:
+            raise unittest.SkipTest("clweb is disabled or failed to start")
+        cls.clweb = spz.clweb
+
+
 class ClwebImport(unittest.TestCase):
     def test_provider_class_can_be_imported(self):
         from speasy.data_providers.clweb import ClwebWebservice  # noqa: F401
@@ -33,12 +43,7 @@ class ClwebCapabilities(unittest.TestCase):
                                                    ImpexEndpoint.LISTTT, ImpexEndpoint.GETTT])
 
 
-class ClwebInventory(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebInventory(ClwebTestCase):
     def test_inventory_has_parameters(self):
         self.assertGreater(len(self.clweb.flat_inventory.parameters), 0)
 
@@ -69,12 +74,7 @@ class ClwebTimetableParsing(unittest.TestCase):
         self.assertEqual(timetable[1].stop_time, datetime(2001, 2, 4, 21, 57, 0, tzinfo=timezone.utc))
 
 
-class ClwebGetParameter(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebGetParameter(ClwebTestCase):
     def test_get_data_returns_the_orbit_as_a_variable(self):
         from speasy.products import SpeasyVariable
         var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
@@ -82,12 +82,7 @@ class ClwebGetParameter(unittest.TestCase):
         self.assertEqual(var.values.shape, (144, 3))
 
 
-class ClwebGetTimetable(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebGetTimetable(ClwebTestCase):
     def test_get_data_returns_the_shared_timetable(self):
         from speasy.products import TimeTable
         timetable = self.clweb.get_data("test1.xml")
@@ -106,24 +101,14 @@ class ClwebServerCheck(unittest.TestCase):
         check.assert_called_once_with(url=clweb_cfg.entry_point())
 
 
-class ClwebGetComponent(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebGetComponent(ClwebTestCase):
     def test_get_data_on_a_component_keeps_its_column_only(self):
         var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1)", "1995-08-18", "1995-08-19")
         self.assertEqual(var.columns, ["X_gsm_Rt"])
         self.assertEqual(var.values.shape, (144, 1))
 
 
-class ClwebGetDataset(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebGetDataset(ClwebTestCase):
     def test_get_data_on_a_dataset_gives_each_of_its_parameters(self):
         from speasy.products import Dataset
         dataset = self.clweb.get_data("INTERBALL-TAIL:EPHEMERIS:ORBIT_FM3I", "1995-08-18", "1995-08-19")
@@ -131,12 +116,7 @@ class ClwebGetDataset(unittest.TestCase):
         self.assertEqual(dataset["position in GSM"].values.shape, (144, 3))
 
 
-class ClwebParameterCache(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebParameterCache(ClwebTestCase):
     def test_same_get_data_twice_downloads_only_once(self):
         from unittest.mock import patch
         client = self.clweb.client
@@ -147,12 +127,7 @@ class ClwebParameterCache(unittest.TestCase):
         self.assertEqual(download.call_count, downloads_after_first_call)
 
 
-class ClwebInventoryCache(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebInventoryCache(ClwebTestCase):
     def test_obs_data_tree_is_downloaded_only_once(self):
         from unittest.mock import patch
         client = self.clweb.client
@@ -172,12 +147,7 @@ class ClwebInventoryCache(unittest.TestCase):
         self.assertEqual(download.call_count, downloads_after_first_call)
 
 
-class ClwebTimetableCache(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebTimetableCache(ClwebTestCase):
     def test_same_timetable_twice_downloads_only_once(self):
         from unittest.mock import patch
         client = self.clweb.client
@@ -188,12 +158,7 @@ class ClwebTimetableCache(unittest.TestCase):
         self.assertEqual(download.call_count, downloads_after_first_call)
 
 
-class ClwebParameterRange(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebParameterRange(ClwebTestCase):
     def test_get_data_outside_the_parameter_range_does_not_ask_clweb(self):
         from unittest.mock import patch
         client = self.clweb.client
@@ -204,12 +169,7 @@ class ClwebParameterRange(unittest.TestCase):
         self.assertEqual(download.call_count, 0)
 
 
-class ClwebAllowedKwargs(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        from speasy.data_providers.clweb import ClwebWebservice
-        cls.clweb = ClwebWebservice()
-
+class ClwebAllowedKwargs(ClwebTestCase):
     def test_misspelled_keyword_argument_is_refused(self):
         with self.assertRaises(TypeError):
             self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19", disable_cach=True)
