@@ -43,6 +43,18 @@ class ClwebCapabilities(unittest.TestCase):
                                                    ImpexEndpoint.LISTTT, ImpexEndpoint.GETTT])
 
 
+class ClwebProxyArgs(unittest.TestCase):
+    def test_proxy_path_uses_the_xmlid_of_a_parameter_index(self):
+        from datetime import datetime
+        from speasy.core.inventory.indexes import ParameterIndex
+        from speasy.data_providers.clweb.ws import _clweb_get_proxy_parameter_args
+        # meta entries become attributes of the index, so index.xmlid == "abc"
+        index = ParameterIndex(name="ABC", provider="clweb", uid="abc", meta={"xmlid": "abc"})
+        args = _clweb_get_proxy_parameter_args(start_time=datetime(2020, 1, 1), stop_time=datetime(2020, 1, 2),
+                                               product=index)
+        self.assertEqual(args['path'], "clweb/abc")
+
+
 class ClwebInventory(ClwebTestCase):
     def test_inventory_has_parameters(self):
         self.assertGreater(len(self.clweb.flat_inventory.parameters), 0)
@@ -77,7 +89,7 @@ class ClwebTimetableParsing(unittest.TestCase):
 class ClwebGetParameter(ClwebTestCase):
     def test_get_data_returns_the_orbit_as_a_variable(self):
         from speasy.products import SpeasyVariable
-        var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+        var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19", disable_proxy=True)
         self.assertIsInstance(var, SpeasyVariable)
         self.assertEqual(var.values.shape, (144, 3))
 
@@ -103,7 +115,7 @@ class ClwebServerCheck(unittest.TestCase):
 
 class ClwebGetComponent(ClwebTestCase):
     def test_get_data_on_a_component_keeps_its_column_only(self):
-        var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1)", "1995-08-18", "1995-08-19")
+        var = self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1)", "1995-08-18", "1995-08-19", disable_proxy=True)
         self.assertEqual(var.columns, ["X_gsm_Rt"])
         self.assertEqual(var.values.shape, (144, 1))
 
@@ -111,7 +123,8 @@ class ClwebGetComponent(ClwebTestCase):
 class ClwebGetDataset(ClwebTestCase):
     def test_get_data_on_a_dataset_gives_each_of_its_parameters(self):
         from speasy.products import Dataset
-        dataset = self.clweb.get_data("INTERBALL-TAIL:EPHEMERIS:ORBIT_FM3I", "1995-08-18", "1995-08-19")
+        dataset = self.clweb.get_data("INTERBALL-TAIL:EPHEMERIS:ORBIT_FM3I", "1995-08-18", "1995-08-19",
+                                       disable_proxy=True)
         self.assertIsInstance(dataset, Dataset)
         self.assertEqual(dataset["position in GSM"].values.shape, (144, 3))
 
@@ -121,9 +134,12 @@ class ClwebParameterCache(ClwebTestCase):
         from unittest.mock import patch
         client = self.clweb.client
         with patch.object(client, 'get_parameter', wraps=client.get_parameter) as download:
-            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+            # force_refresh ignores a cache left by a previous run, so the first call really downloads
+            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19", disable_proxy=True,
+                                force_refresh=True)
             downloads_after_first_call = download.call_count
-            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19")
+            self.clweb.get_data("IT_EPHEMERIS_ORBIT_FM3I(1,2,3)", "1995-08-18", "1995-08-19", disable_proxy=True)
+        self.assertGreater(downloads_after_first_call, 0)
         self.assertEqual(download.call_count, downloads_after_first_call)
 
 

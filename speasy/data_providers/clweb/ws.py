@@ -1,6 +1,6 @@
 import os
 import xml.etree.ElementTree as Et
-from datetime import timedelta
+from datetime import timedelta, datetime
 from types import SimpleNamespace
 
 from ...config import clweb as clweb_cfg
@@ -12,11 +12,13 @@ from ...core.dataprovider import GET_DATA_ALLOWED_KWARGS, ParameterRangeCheck, r
 from ...core.impex import ImpexEndpoint, ImpexProvider
 from ...core.impex.parser import to_xmlid
 from ...core.inventory.indexes import ComponentIndex, SpeasyIndex, TimetableIndex
-from ...core.proxy import PROXY_ALLOWED_KWARGS
+from ...core.proxy import PROXY_ALLOWED_KWARGS, GetProduct, Proxyfiable, Version
 from ...core import AllowedKwargs, EnsureUTCDateTime
 from typing import Dict, Optional
 from ...products.variable import SpeasyVariable
 from ...products.timetable import TimeTable
+
+clweb_provider_name = "clweb"
 
 clweb_capabilities = [ImpexEndpoint.OBSTREE, ImpexEndpoint.GETPARAM, ImpexEndpoint.LISTTT, ImpexEndpoint.GETTT]
 
@@ -25,6 +27,7 @@ clweb_name_mapping = {
     "parameter": "xmlid",
 }
 
+CLWEB_MIN_PROXY_VERSION = Version("0.29.0")
 
 def clweb_load_timetable(filename: str) -> TimeTable:
     # CLWeb declares its time FIELDs as char without arraysize, so astropy (used by impex load_timetable)
@@ -35,15 +38,21 @@ def clweb_load_timetable(filename: str) -> TimeTable:
     return TimeTable(name=os.path.basename(filename), meta={},
                      dt_ranges=[DateTimeRange(start, stop) for start, stop in rows])
 
+def _clweb_get_proxy_parameter_args(start_time: datetime, stop_time: datetime, product: str, **kwargs) -> Dict:
+    proxy_args = {'path': f"{clweb_provider_name}/{to_xmlid(product)}", 'start_time': f'{start_time.isoformat()}',
+                  'stop_time': f'{stop_time.isoformat()}',
+                  'output_format': kwargs.get('output_format', "CDF")}
+    return proxy_args
 
 @register_provider
 class ClwebWebservice(ImpexProvider):
     """Data provider for the CLWeb webservice, built on the Impex protocol shared with AMDA."""
-    NAME = 'clweb'
+    NAME = clweb_provider_name
 
     def __init__(self):
         ImpexProvider.__init__(self, provider_name=self.NAME, server_url=clweb_cfg.entry_point(),
-                               capabilities=clweb_capabilities, name_mapping=clweb_name_mapping)
+                               capabilities=clweb_capabilities, name_mapping=clweb_name_mapping,
+                               min_proxy_version=CLWEB_MIN_PROXY_VERSION)
     @staticmethod
     def is_server_up():
         try:
@@ -57,7 +66,8 @@ class ClwebWebservice(ImpexProvider):
                    ['output_format', 'restricted_period'])
     @EnsureUTCDateTime()
     @ParameterRangeCheck()
-    @UnversionedProviderCache(prefix="clweb", fragment_hours=lambda product: 12, cache_retention=timedelta(days=7))
+    @UnversionedProviderCache(prefix=clweb_provider_name, fragment_hours=lambda product: 12, cache_retention=timedelta(days=7))
+    @Proxyfiable(GetProduct, _clweb_get_proxy_parameter_args, min_version=CLWEB_MIN_PROXY_VERSION)
     def _get_parameter(self, product, start_time, stop_time,
                        extra_http_headers: Dict or None = None, output_format: str or None = None,
                        restricted_period=False, **kwargs) -> \
