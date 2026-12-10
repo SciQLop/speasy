@@ -1,6 +1,6 @@
 import os
 import xml.etree.ElementTree as Et
-from datetime import timedelta, datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from ...config import clweb as clweb_cfg
@@ -29,6 +29,7 @@ clweb_name_mapping = {
 
 CLWEB_MIN_PROXY_VERSION = Version("0.29.0")
 
+
 def clweb_load_timetable(filename: str) -> TimeTable:
     # CLWeb declares its time FIELDs as char without arraysize, so astropy (used by impex load_timetable)
     # reads one character per cell, e.g. '2'. Read the <TD> cells of each <TR> row directly instead.
@@ -38,11 +39,13 @@ def clweb_load_timetable(filename: str) -> TimeTable:
     return TimeTable(name=os.path.basename(filename), meta={},
                      dt_ranges=[DateTimeRange(start, stop) for start, stop in rows])
 
+
 def _clweb_get_proxy_parameter_args(start_time: datetime, stop_time: datetime, product: str, **kwargs) -> Dict:
     proxy_args = {'path': f"{clweb_provider_name}/{to_xmlid(product)}", 'start_time': f'{start_time.isoformat()}',
                   'stop_time': f'{stop_time.isoformat()}',
                   'output_format': kwargs.get('output_format', "CDF")}
     return proxy_args
+
 
 @register_provider
 class ClwebWebservice(ImpexProvider):
@@ -53,6 +56,7 @@ class ClwebWebservice(ImpexProvider):
         ImpexProvider.__init__(self, provider_name=self.NAME, server_url=clweb_cfg.entry_point(),
                                capabilities=clweb_capabilities, name_mapping=clweb_name_mapping,
                                min_proxy_version=CLWEB_MIN_PROXY_VERSION)
+
     @staticmethod
     def is_server_up():
         try:
@@ -60,7 +64,6 @@ class ClwebWebservice(ImpexProvider):
         except (Exception,):
             pass
         return False
-
 
     @AllowedKwargs(PROXY_ALLOWED_KWARGS + CACHE_ALLOWED_KWARGS + GET_DATA_ALLOWED_KWARGS +
                    ['output_format', 'restricted_period'])
@@ -73,7 +76,7 @@ class ClwebWebservice(ImpexProvider):
                        restricted_period=False, **kwargs) -> \
         Optional[
             SpeasyVariable]:
-        
+
         return super()._get_parameter(to_xmlid(product), start_time, stop_time, extra_http_headers=extra_http_headers,
                                       output_format=output_format, restricted_period=restricted_period, **kwargs)
 
