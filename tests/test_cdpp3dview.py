@@ -39,6 +39,12 @@ GEOTAIL_FRAMES = [
 
 SOME_PRODUCTS = [
     {
+        # 3DView answered HTTP 400 for JUICE until V2.26
+        "product": "JUICE",
+        "start_time": datetime(2026, 9, 1, 0, 0, 0, tzinfo=timezone.utc),
+        "stop_time": datetime(2026, 9, 1, 2, 0, 0, tzinfo=timezone.utc)
+    },
+    {
         "product": "GEOTAIL",
         "start_time": datetime(1992, 7, 30, 1, 0, 0, tzinfo=timezone.utc),
         "stop_time": datetime(1992, 7, 30, 2, 0, 0, tzinfo=timezone.utc)
