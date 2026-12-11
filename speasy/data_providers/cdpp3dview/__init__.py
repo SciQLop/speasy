@@ -8,7 +8,7 @@ __version__ = "0.1.0"
 
 import logging
 from datetime import datetime
-from typing import Callable, List, Optional
+from typing import List, Optional
 
 from speasy import SpeasyVariable
 from speasy.core import fix_name, http
@@ -273,8 +273,7 @@ class Cdpp3dViewWebservice(DataProvider):
             f"start={start_date}&stop={stop_date}&"
             f"sampling={sampling}&format={format}"
         )
-        return self._fetch(URL, lambda payload: self._cdf_codec.load_variable(file=payload, variable="pos"),
-                           if_newer_than)
+        return self._fetch(URL, "pos", start_time, stop_time, if_newer_than)
 
     # The proxy can't serve transforms until it runs a speasy that has them, so they skip it.
     @AllowedKwargs(
@@ -303,10 +302,15 @@ class Cdpp3dViewWebservice(DataProvider):
             f"start={start_time.strftime(date_format)}&stop={stop_time.strftime(date_format)}&"
             f"sampling={sampling}&format=cdf"
         )
-        return self._fetch(URL, lambda payload: self._cdf_codec.load_variable(file=payload, variable="matrix"),
-                           if_newer_than)
+        return self._fetch(URL, "matrix", start_time, stop_time, if_newer_than)
 
-    def _fetch(self, URL: str, load: Callable[[bytes], SpeasyVariable], if_newer_than: Optional[AnyDateTimeType]):
+    def _load(self, payload: bytes, variable: str, start_time: datetime, stop_time: datetime):
+        # 3DView includes the stop time, speasy ranges exclude it
+        var = self._cdf_codec.load_variable(file=payload, variable=variable)
+        return None if var is None else var[start_time:stop_time]
+
+    def _fetch(self, URL: str, variable: str, start_time: datetime, stop_time: datetime,
+               if_newer_than: Optional[AnyDateTimeType]):
         headers = {}
         if if_newer_than is not None:
             # If-Modified-Since must be a valid HTTP-date (RFC 7231), datetime.ctime()
@@ -314,7 +318,7 @@ class Cdpp3dViewWebservice(DataProvider):
             headers["If-Modified-Since"] = format_datetime(make_utc_datetime(if_newer_than), usegmt=True)
         resp = http.get(URL, headers=headers, timeout=5*60)
         if resp.status_code == 200:
-            return load(resp.bytes)
+            return self._load(resp.bytes, variable, start_time, stop_time)
         elif not resp.ok:
             if resp.status_code == 404:
                 log.warning(
