@@ -5,6 +5,7 @@
 import unittest
 from datetime import datetime, timezone
 
+import numpy as np
 from ddt import data, ddt
 
 import speasy as spz
@@ -37,6 +38,12 @@ GEOTAIL_FRAMES = [
 
 
 SOME_PRODUCTS = [
+    {
+        # 3DView answered HTTP 400 for JUICE until V2.26
+        "product": "JUICE",
+        "start_time": datetime(2026, 9, 1, 0, 0, 0, tzinfo=timezone.utc),
+        "stop_time": datetime(2026, 9, 1, 2, 0, 0, tzinfo=timezone.utc)
+    },
     {
         "product": "GEOTAIL",
         "start_time": datetime(1992, 7, 30, 1, 0, 0, tzinfo=timezone.utc),
@@ -259,6 +266,117 @@ class Cdpp3dViewTestErrorsCaught(unittest.TestCase):
         self.assertIsNone(traj)
         self.assertIn(
             f"You are requesting {kw.get('product')} outside of its definition range", cm.output[0])
+
+
+TRANSFORM_START = datetime(2015, 10, 16, 0, 0, 0, tzinfo=timezone.utc)
+TRANSFORM_STOP = datetime(2015, 10, 16, 2, 0, 0, tzinfo=timezone.utc)
+
+
+def _get_transform(source="GSE", target="GSM", **kwargs):
+    return spz.cdpp3dview.get_data(f"Transforms/{source}", TRANSFORM_START, TRANSFORM_STOP,
+                                   coordinate_frame=target, sampling="600", **kwargs)
+
+
+@unittest.skipIf(spz.config.core.disabled_providers.get().intersection({'cdpp3dview', '3DView'}),
+                 "cdpp3dview provider not available")
+@ddt
+class Cdpp3dViewTransforms(unittest.TestCase):
+
+    @data(datetime(2015, 10, 16, tzinfo=timezone.utc), datetime(2016, 1, 16, tzinfo=timezone.utc))
+    def test_times_match_the_requested_range(self, start):
+        # 3DView before V2.26 put the CDF times a month early, except in January
+        m = spz.cdpp3dview.get_data("Transforms/GSE", start, start.replace(hour=2), coordinate_frame="GSM",
+                                    sampling="600", disable_cache=True, disable_proxy=True)
+        first = np.datetime64(start.replace(tzinfo=None), "ns")
+        expected = first + np.arange(12) * np.timedelta64(10, "m")
+        np.testing.assert_array_equal(m.time, expected)
+
+    @data("MMS1", "Transforms/GSE")
+    def test_stop_time_is_excluded_without_the_cache(self, product):
+        # 3DView includes the stop time; speasy ranges are [start, stop), as the cache already returns them
+        var = spz.cdpp3dview.get_data(product, TRANSFORM_START, TRANSFORM_STOP, coordinate_frame="GSM",
+                                      sampling="600", disable_cache=True, disable_proxy=True)
+        self.assertLess(var.time[-1], np.datetime64(TRANSFORM_STOP.replace(tzinfo=None), "ns"))
+
+    def test_keeps_the_server_description(self):
+        m = _get_transform(disable_cache=True, disable_proxy=True)
+        self.assertEqual(m.meta["CATDESC"], "Matrices from GSE to GSM frame")
+
+    def test_returns_one_rotation_matrix_per_time_step(self):
+        m = _get_transform(disable_cache=True, disable_proxy=True)
+        self.assertEqual(m.values.shape[1:], (3, 3))
+        self.assertGreater(len(m), 1)
+        identities = m.values @ m.values.transpose(0, 2, 1)
+        np.testing.assert_allclose(identities, np.broadcast_to(np.eye(3), identities.shape), atol=1e-5)
+
+    def test_is_tagged_with_source_and_target_frames(self):
+        m = _get_transform(disable_cache=True, disable_proxy=True)
+        self.assertEqual(m.meta["COORDINATE_SYSTEM"], "GSE")
+        self.assertEqual(m.meta["TARGET_SYSTEM"], "GSM")
+        self.assertEqual(m.meta["TENSOR_ORDER"], 2)
+
+    def test_matrices_map_source_vectors_to_target_frame(self):
+        # v_target = M @ v_source (CAA and SPICE convention); M.T @ v_source lands thousands of km off
+        pos = {frame: spz.cdpp3dview.get_data("MMS1", TRANSFORM_START, TRANSFORM_STOP, coordinate_frame=frame,
+                                              sampling="600", disable_cache=True, disable_proxy=True)
+               for frame in ("GSE", "GSM")}
+        m = _get_transform(disable_cache=True, disable_proxy=True)
+        np.testing.assert_array_equal(m.time, pos["GSE"].time)
+        rotated = np.einsum("nij,nj->ni", m.values, pos["GSE"].values)
+        np.testing.assert_allclose(rotated, pos["GSM"].values, atol=10.)
+
+    def test_works_through_top_level_get_data(self):
+        m = spz.get_data("cdpp3dview/Transforms/GSE", TRANSFORM_START, TRANSFORM_STOP, coordinate_frame="GSM",
+                         disable_cache=True, disable_proxy=True)
+        self.assertEqual(m.meta["TARGET_SYSTEM"], "GSM")
+
+    def test_cache_keeps_target_frames_apart(self):
+        to_gsm = _get_transform(target="GSM")
+        to_sm = _get_transform(target="SM")
+        self.assertEqual(to_sm.meta["TARGET_SYSTEM"], "SM")
+        self.assertFalse(np.allclose(to_gsm.values, to_sm.values))
+
+    def test_unknown_target_frame_raises(self):
+        with self.assertRaisesRegex(cdpp3dview.Cdpp3dViewWebException, "(?s)NOPE.*Available frames"):
+            _get_transform(target="NOPE", disable_cache=True, disable_proxy=True)
+
+    def test_unknown_source_frame_raises(self):
+        with self.assertRaisesRegex(cdpp3dview.Cdpp3dViewWebException, "(?s)NOPE.*Available frames"):
+            _get_transform(source="NOPE", disable_cache=True, disable_proxy=True)
+
+    def test_trajectories_are_tagged_with_their_frame(self):
+        traj = spz.cdpp3dview.get_data("MMS1", TRANSFORM_START, TRANSFORM_STOP, coordinate_frame="GSM",
+                                       sampling="600")
+        self.assertEqual(traj.meta["COORDINATE_SYSTEM"], "GSM")
+
+    def test_accepts_a_parameter_index(self):
+        index = ParameterIndex(name="GSE", provider="cdpp3dview", uid="Transforms/GSE")
+        m = spz.cdpp3dview.get_data(index, TRANSFORM_START, TRANSFORM_STOP, coordinate_frame="GSM",
+                                    disable_cache=True, disable_proxy=True)
+        self.assertEqual(m.meta["TARGET_SYSTEM"], "GSM")
+
+    def test_trajectories_accept_a_parameter_index(self):
+        index = spz.cdpp3dview._to_parameter_index("MMS1")
+        traj = spz.cdpp3dview.get_data(index, TRANSFORM_START, TRANSFORM_STOP, coordinate_frame="GSE",
+                                       disable_cache=True, disable_proxy=True)
+        self.assertEqual(traj.meta["COORDINATE_SYSTEM"], "GSE")
+
+    def test_range_does_not_need_the_inventory(self):
+        # an inventory served by an older proxy has no Transforms nodes
+        self.assertIsNotNone(spz.cdpp3dview.parameter_range("Transforms/NOT_IN_ANY_INVENTORY"))
+
+    def test_far_future_is_in_range(self):
+        m = spz.cdpp3dview.get_data("Transforms/GSE", "2101-01-01", "2101-01-01T02", coordinate_frame="GSM",
+                                    disable_cache=True, disable_proxy=True)
+        self.assertIsNotNone(m)
+
+    def test_inventory_lists_one_transform_per_source_frame(self):
+        root = spz.cdpp3dview.build_inventory(SpeasyIndex(name="root", provider="cdpp3dview", uid=""))
+        gse = root.Transforms.GSE
+        self.assertIsInstance(gse, ParameterIndex)
+        self.assertEqual(gse.spz_uid(), "Transforms/GSE")
+        transforms = [node for node in root.Transforms.__dict__.values() if isinstance(node, ParameterIndex)]
+        self.assertEqual(len(transforms), len(spz.cdpp3dview.get_frames()))
 
 
 if __name__ == '__main__':
