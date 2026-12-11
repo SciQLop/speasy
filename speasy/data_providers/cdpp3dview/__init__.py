@@ -6,15 +6,11 @@ __author__ = """Richard Hitier"""
 __email__ = "hitier.richard@gmail.com"
 __version__ = "0.1.0"
 
-import json
 import logging
 from datetime import datetime
 from typing import Callable, List, Optional
 
-import numpy as np
-
 from speasy import SpeasyVariable
-from speasy.products.variable import DataContainer, VariableTimeAxis
 from speasy.core import fix_name, http
 from speasy.core.algorithms import AllowedKwargs
 from speasy.core.cache import CACHE_ALLOWED_KWARGS, UnversionedProviderCache
@@ -84,15 +80,6 @@ FRAME_COVERAGE = ("1900-01-01T00:00:00Z", "2500-01-01T00:00:00Z")
 
 def _is_transform(product: str) -> bool:
     return product.startswith(TRANSFORMS_PREFIX)
-
-
-def _load_transform_json(payload: bytes) -> Optional[SpeasyVariable]:
-    steps = json.loads(payload)["values"]
-    if not steps:
-        return None
-    return SpeasyVariable(
-        axes=[VariableTimeAxis(values=np.array([s["time"].rstrip("Z") for s in steps], dtype="datetime64[ns]"))],
-        values=DataContainer(values=np.array([s["matrix"] for s in steps], dtype=np.float64), name="matrix"))
 
 
 def _tag_trajectory(var: Optional[SpeasyVariable], frame: str) -> Optional[SpeasyVariable]:
@@ -314,11 +301,10 @@ class Cdpp3dViewWebservice(DataProvider):
             f"{self.BASE_URL}/get_transform_matrices?"
             f"fromframe={product[len(TRANSFORMS_PREFIX):]}&toframe={coordinate_frame}&"
             f"start={start_time.strftime(date_format)}&stop={stop_time.strftime(date_format)}&"
-            f"sampling={sampling}&format=json"
+            f"sampling={sampling}&format=cdf"
         )
-        # Not format=cdf: its Epoch is a month early except in January (2015-10-16 comes back as 2015-09-16,
-        # 2016-12-31 as 2016-12-01), the JSON times are right. See https://github.com/SciQLop/speasy/pull/412
-        return self._fetch(URL, _load_transform_json, if_newer_than)
+        return self._fetch(URL, lambda payload: self._cdf_codec.load_variable(file=payload, variable="matrix"),
+                           if_newer_than)
 
     def _fetch(self, URL: str, load: Callable[[bytes], SpeasyVariable], if_newer_than: Optional[AnyDateTimeType]):
         headers = {}

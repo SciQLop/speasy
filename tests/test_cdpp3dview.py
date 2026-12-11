@@ -273,7 +273,21 @@ def _get_transform(source="GSE", target="GSM", **kwargs):
 
 @unittest.skipIf(spz.config.core.disabled_providers.get().intersection({'cdpp3dview', '3DView'}),
                  "cdpp3dview provider not available")
+@ddt
 class Cdpp3dViewTransforms(unittest.TestCase):
+
+    @data(datetime(2015, 10, 16, tzinfo=timezone.utc), datetime(2016, 1, 16, tzinfo=timezone.utc))
+    def test_times_match_the_requested_range(self, start):
+        # 3DView before V2.26 put the CDF times a month early, except in January
+        m = spz.cdpp3dview.get_data("Transforms/GSE", start, start.replace(hour=2), coordinate_frame="GSM",
+                                    sampling="600", disable_cache=True, disable_proxy=True)
+        first = np.datetime64(start.replace(tzinfo=None), "ns")
+        expected = first + np.arange(13) * np.timedelta64(10, "m")
+        np.testing.assert_array_equal(m.time, expected)
+
+    def test_keeps_the_server_description(self):
+        m = _get_transform(disable_cache=True, disable_proxy=True)
+        self.assertEqual(m.meta["CATDESC"], "Matrices from GSE to GSM frame")
 
     def test_returns_one_rotation_matrix_per_time_step(self):
         m = _get_transform(disable_cache=True, disable_proxy=True)
@@ -485,9 +499,3 @@ class Cdpp3dViewInventoryRequests(unittest.TestCase):
         self.addCleanup(server.close)
         with self.assertRaises(cdpp3dview.Cdpp3dViewWebException):
             cdpp3dview._get_json(f"{server.url}/get_bodies")
-
-
-class Cdpp3dViewTransformParsing(unittest.TestCase):
-
-    def test_empty_answer_is_none(self):
-        self.assertIsNone(cdpp3dview._load_transform_json(b'{"fromframe": "GSE", "toframe": "GSM", "values": []}'))
