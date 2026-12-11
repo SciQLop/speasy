@@ -288,8 +288,15 @@ class Cdpp3dViewTransforms(unittest.TestCase):
         m = spz.cdpp3dview.get_data("Transforms/GSE", start, start.replace(hour=2), coordinate_frame="GSM",
                                     sampling="600", disable_cache=True, disable_proxy=True)
         first = np.datetime64(start.replace(tzinfo=None), "ns")
-        expected = first + np.arange(13) * np.timedelta64(10, "m")
+        expected = first + np.arange(12) * np.timedelta64(10, "m")
         np.testing.assert_array_equal(m.time, expected)
+
+    @data("MMS1", "Transforms/GSE")
+    def test_stop_time_is_excluded_without_the_cache(self, product):
+        # 3DView includes the stop time; speasy ranges are [start, stop), as the cache already returns them
+        var = spz.cdpp3dview.get_data(product, TRANSFORM_START, TRANSFORM_STOP, coordinate_frame="GSM",
+                                      sampling="600", disable_cache=True, disable_proxy=True)
+        self.assertLess(var.time[-1], np.datetime64(TRANSFORM_STOP.replace(tzinfo=None), "ns"))
 
     def test_keeps_the_server_description(self):
         m = _get_transform(disable_cache=True, disable_proxy=True)
