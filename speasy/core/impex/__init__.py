@@ -476,9 +476,7 @@ class ImpexProvider(DataProvider):
         >>> import datetime
         >>> dataset = spz.amda.get_dataset("ace-imf-all", datetime.datetime(2000,1,1), datetime.datetime(2000,1,2))
         >>> dataset
-        <Dataset: final / prelim
-                variables: ['|b|', 'b_gse', 'b_gsm']
-                time range: <DateTimeRange: 2000-01-01T00:00:11+00:00 -> 2000-01-01T23:59:55+00:00>
+        <Dataset: final / prelim | variables: ['|b|', 'b_gse', 'b_gsm'] | 2000-01-01T00:00:11+00:00 -> 2000-01-01T23:59:55+00:00>
 
 
         """
@@ -514,7 +512,7 @@ class ImpexProvider(DataProvider):
 
         >>> import speasy as spz
         >>> spz.amda.get_timetable("sharedtimeTable_0")
-        <TimeTable: FTE_c1>
+        <TimeTable: FTE_c1 | 782 ranges>
 
         """
         return self._dl_timetable(to_xmlid(timetable_id), **kwargs)
@@ -537,7 +535,7 @@ class ImpexProvider(DataProvider):
 
         >>> import speasy as spz
         >>> spz.amda.get_catalog("sharedcatalog_22")
-        <Catalog: model_regions_plasmas_mms_2019>
+        <Catalog: model_regions_plasmas_mms_2019 | 12691 events>
 
         """
         return self._dl_catalog(to_xmlid(catalog_id), **kwargs)
@@ -559,7 +557,7 @@ class ImpexProvider(DataProvider):
         --------
         >>> import speasy as spz
         >>> spz.amda.get_user_timetable("tt_0") # doctest: +SKIP
-        <TimeTable: test_alexis>
+        <TimeTable: test_alexis | ... ranges>
 
         Warnings
         --------
@@ -590,7 +588,7 @@ class ImpexProvider(DataProvider):
 
         >>> import speasy as spz
         >>> spz.amda.get_user_catalog("tt_0") # doctest: +SKIP
-        <Catalog: test_alexis>
+        <Catalog: test_alexis | ... events>
 
         Warnings
         --------

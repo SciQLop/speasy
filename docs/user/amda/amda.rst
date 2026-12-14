@@ -97,7 +97,7 @@ assume you want to download the MMS 2019 plasma regions catalog:
     <CatalogIndex: model_regions_plasmas_mms_2019>
     >>> mms_catalog=amda.get_catalog(mms_catalog_index)
     >>> mms_catalog
-    <Catalog: model_regions_plasmas_mms_2019>
+    <Catalog: model_regions_plasmas_mms_2019 | 12691 events>
     >>> len(mms_catalog)
     12691
     >>> print(mms_catalog[1])
@@ -111,7 +111,7 @@ Exactly the same with a TimeTable:
     <TimetableIndex: FTE_c1>
     >>> fte_timetable=amda.get_timetable(fte_timetable_index)
     >>> fte_timetable
-    <TimeTable: FTE_c1>
+    <TimeTable: FTE_c1 | 782 ranges>
     >>> len(fte_timetable)
     782
     >>> print(fte_timetable[1])
@@ -129,7 +129,7 @@ Then simply:
     >>> from speasy import amda
     >>> catalog_mms_2019=amda.get_catalog("sharedcatalog_22")
     >>> catalog_mms_2019
-    <Catalog: model_regions_plasmas_mms_2019>
+    <Catalog: model_regions_plasmas_mms_2019 | 12691 events>
     >>> len(catalog_mms_2019)
     12691
     >>> print(catalog_mms_2019[1])
@@ -142,7 +142,7 @@ And also alternatively you can use the dynamic inventory:
     >>> amdatree = spz.inventories.tree.amda
     >>> catalog_mms_2019=amda.get_catalog(amdatree.Catalogs.SharedCatalogs.EARTH.model_regions_plasmas_mms_2019)
     >>> catalog_mms_2019
-    <Catalog: model_regions_plasmas_mms_2019>
+    <Catalog: model_regions_plasmas_mms_2019 | 12691 events>
     >>> len(catalog_mms_2019)
     12691
     >>> print(catalog_mms_2019[1])
@@ -160,9 +160,7 @@ into a single object, so you don't have to fetch and align each parameter separa
     >>> import datetime
     >>> dataset = spz.amda.get_dataset("ace-imf-all", datetime.datetime(2000,1,1), datetime.datetime(2000,1,2))
     >>> dataset
-    <Dataset: final / prelim
-            variables: ['|b|', 'b_gse', 'b_gsm']
-            time range: <DateTimeRange: 2000-01-01T00:00:11+00:00 -> 2000-01-01T23:59:55+00:00>
+    <Dataset: final / prelim | variables: ['|b|', 'b_gse', 'b_gsm'] | 2000-01-01T00:00:11+00:00 -> 2000-01-01T23:59:55+00:00>
     >>> len(dataset)
     3
     >>> # Index it like a dict of SpeasyVariable, keyed by parameter name
@@ -307,7 +305,7 @@ Once configured, you can list and get user products:
     [<TimetableIndex: test_alexis>, <TimetableIndex: test_alexis2>, <TimetableIndex: tt3>]
     >>> # get my first user catalog
     >>> amda.get_user_catalog(amda.list_user_catalogs()[0]) # doctest: +SKIP
-    <Catalog: MyCatalog>
+    <Catalog: MyCatalog | ... events>
 
 
 You can also access the private parameters (only if you are a member of a private group in AMDA):

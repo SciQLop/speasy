@@ -3,6 +3,8 @@ from typing import Optional, Union
 
 import numpy as np
 
+from speasy.core import html_repr
+
 __INDEXES_TYPES__ = {}
 
 
@@ -42,6 +44,18 @@ class SpeasyIndex:
 
     def __repr__(self):
         return f'<SpeasyIndex: {self.spz_name()}>'
+
+    def _repr_html_(self) -> str:
+        # Reads __dict__ directly: dir() or iteration would make a lazy HAPI node fetch its children.
+        children = [(key, child) for key, child in self.__dict__.items() if isinstance(child, SpeasyIndex)]
+        meta = [(key, value) for key, value in self.__dict__.items() if not isinstance(value, SpeasyIndex)]
+        rows = ((key, child.spz_name(), type(child).__name__) for key, child in children)
+        return html_repr.card(
+            type(self).__name__, self.spz_name(),
+            html_repr.fields([("Provider", self.spz_provider()), ("UID", self.spz_uid())]),
+            html_repr.meta_section(meta),
+            html_repr.section("Children", html_repr.grid(("Attribute", "Name", "Type"), rows, len(children)),
+                              len(children), expanded=True))
 
 
 def _make_op(ufunc, *operands):

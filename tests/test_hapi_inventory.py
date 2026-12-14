@@ -276,7 +276,7 @@ class TestLazyNodes(unittest.TestCase):
 
     def test_private_names_never_load(self):
         server = self._server()
-        self.assertFalse(hasattr(server, '_repr_html_'))
+        self.assertFalse(hasattr(server, '_ipython_canary_method_should_not_exist_'))
         self.assertEqual(self.server_loader.calls, 0)
 
     def test_unknown_name_after_load_is_attribute_error(self):

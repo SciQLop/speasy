@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, Optional
 
-from speasy.core import all_of_type
+from speasy.core import all_of_type, html_repr
 from speasy.core.datetime_range import DateTimeRange
 from speasy.products.variable import SpeasyVariable
 
@@ -37,10 +37,20 @@ class Dataset(SpeasyProduct):
     def __getitem__(self, variable_name):
         return self.variables[variable_name]
 
+    def __time_span(self) -> str:
+        rng = self.time_range()
+        return f"{rng.start_time.isoformat()} -> {rng.stop_time.isoformat()}" if rng else "empty"
+
     def __repr__(self):
-        return f"""<Dataset: {self.name}
-        variables: {list(self.variables.keys())}
-        time range: {self.time_range()}"""
+        return f"<Dataset: {self.name} | variables: {list(self.variables.keys())} | {self.__time_span()}>"
+
+    def _repr_html_(self) -> str:
+        variables = [(name, v.shape, v.unit) for name, v in self.variables.items()]
+        return html_repr.card(
+            "Dataset", self.name, html_repr.fields([("Time Range", self.__time_span())]),
+            html_repr.section("Variables", html_repr.grid(("Name", "Shape", "Unit"), variables, len(variables)), len(variables),
+                              expanded=True),
+            html_repr.meta_section(self.meta.items()))
 
     @staticmethod
     def from_xarray(ds: "xarray.Dataset", name: str = "", time_dim: Optional[str] = None) -> "Dataset":

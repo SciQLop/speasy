@@ -232,7 +232,7 @@ class AmdaWebservice(ImpexProvider):
 
         >>> import speasy as spz
         >>> spz.amda.get_timetable("sharedtimeTable_0")
-        <TimeTable: FTE_c1>
+        <TimeTable: FTE_c1 | 782 ranges>
 
         """
         return super().get_timetable(timetable_id, **kwargs)
@@ -256,7 +256,7 @@ class AmdaWebservice(ImpexProvider):
 
         >>> import speasy as spz
         >>> spz.amda.get_catalog("sharedcatalog_22")
-        <Catalog: model_regions_plasmas_mms_2019>
+        <Catalog: model_regions_plasmas_mms_2019 | 12691 events>
 
         """
         return super().get_catalog(catalog_id, **kwargs)
@@ -279,7 +279,7 @@ class AmdaWebservice(ImpexProvider):
         --------
         >>> import speasy as spz
         >>> spz.amda.get_user_timetable("tt_0") # doctest: +SKIP
-        <TimeTable: test_alexis>
+        <TimeTable: test_alexis | ... ranges>
 
         Warnings
         --------
@@ -310,7 +310,7 @@ class AmdaWebservice(ImpexProvider):
 
         >>> import speasy as spz
         >>> spz.amda.get_user_catalog("tt_0") # doctest: +SKIP
-        <Catalog: test_alexis>
+        <Catalog: test_alexis | ... events>
 
         Warnings
         --------

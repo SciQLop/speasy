@@ -5,7 +5,7 @@ from speasy.core.datetime_range import DateTimeRange
 from .base_product import SpeasyProduct
 from datetime import datetime
 from typing import List
-from speasy.core import all_of_type, listify
+from speasy.core import all_of_type, html_repr, listify
 import pandas as pds
 
 
@@ -160,4 +160,12 @@ class Catalog(SpeasyProduct):
         return pds.DataFrame(columns=columns, data=data)
 
     def __repr__(self) -> str:
-        return f"""<Catalog: {self.name}>"""
+        return f"<Catalog: {self.name} | {len(self)} events>"
+
+    def _repr_html_(self) -> str:
+        columns = sorted({key for e in self._events[:html_repr.MAX_ROWS] for key in e.meta})
+        rows = ((e.start_time, e.stop_time, *(e.meta.get(c, "") for c in columns)) for e in self._events)
+        return html_repr.card(
+            "Catalog", self.name, html_repr.fields([("Events", len(self)), ("Span", html_repr.time_span(self._events))]),
+            html_repr.meta_section(self.meta.items()),
+            html_repr.section("Events", html_repr.grid(("Start", "Stop", *columns), rows, len(self)), len(self)))
