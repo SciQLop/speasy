@@ -383,7 +383,7 @@ def get_data(*args, **kwargs) -> MaybeAnyProduct:
     >>> import speasy as spz
     >>> amda_catalogs = spz.inventories.tree.amda.Catalogs
     >>> spz.get_data(amda_catalogs.SharedCatalogs.EARTH.model_regions_plasmas_cluster_2005)
-    <Catalog: model_regions_plasmas_cluster_2005>
+    <Catalog: model_regions_plasmas_cluster_2005 | 27244 events>
 
     - You can also request a collection of catalogs:
 
@@ -391,7 +391,7 @@ def get_data(*args, **kwargs) -> MaybeAnyProduct:
     >>> amda_catalogs = spz.inventories.tree.amda.Catalogs
     >>> spz.get_data([amda_catalogs.SharedCatalogs.EARTH.model_regions_plasmas_cluster_2005,
     ...               amda_catalogs.SharedCatalogs.EARTH.model_regions_plasmas_mms_2019])
-    [<Catalog: model_regions_plasmas_cluster_2005>, <Catalog: model_regions_plasmas_mms_2019>]
+    [<Catalog: model_regions_plasmas_cluster_2005 | 27244 events>, <Catalog: model_regions_plasmas_mms_2019 | 12691 events>]
 
     - You can also request a parameter for several intervals:
 

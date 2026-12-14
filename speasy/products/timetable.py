@@ -1,7 +1,7 @@
 from speasy.core.datetime_range import DateTimeRange
 from .base_product import SpeasyProduct
 from typing import List
-from speasy.core import all_of_type, listify
+from speasy.core import all_of_type, html_repr, listify
 import pandas as pds
 
 
@@ -50,4 +50,12 @@ class TimeTable(SpeasyProduct):
         return pds.DataFrame(columns=['start_time', 'stop_time'], data=[(*r,) for r in self])
 
     def __repr__(self):
-        return f"""<TimeTable: {self.name}>"""
+        return f"<TimeTable: {self.name} | {len(self)} ranges>"
+
+    def _repr_html_(self) -> str:
+        rows = ((r.start_time, r.stop_time) for r in self._storage)
+        return html_repr.card(
+            "TimeTable", self.name,
+            html_repr.fields([("Ranges", len(self)), ("Span", html_repr.time_span(self._storage))]),
+            html_repr.meta_section(self.meta.items()),
+            html_repr.section("Ranges", html_repr.grid(("Start", "Stop"), rows, len(self)), len(self)))

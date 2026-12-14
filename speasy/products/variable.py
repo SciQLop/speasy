@@ -16,6 +16,7 @@ from speasy.core.data_containers import (
     fill_value_mask,
     np_build_result_name
 )
+from speasy.core import html_repr
 from speasy.plotting import Plot
 from .base_product import SpeasyProduct
 
@@ -1227,11 +1228,18 @@ class SpeasyVariable(SpeasyProduct):
             columns=deepcopy(other.columns),
         )
 
-    def __summary(self) -> List[Tuple[str, Any]]:
+    def __fields(self) -> List[Tuple[str, Any]]:
         import humanize
         time_range = [("Time Range", f"{self.time[0]} - {self.time[-1]}")] if len(self) else []
         return [("Name", self.name), *time_range, ("Shape", self.shape), ("Unit", self.unit),
-                ("Columns", self.columns), ("Meta", self.meta), ("Size", humanize.naturalsize(self.nbytes))]
+                ("Columns", self.columns), ("Size", humanize.naturalsize(self.nbytes))]
+
+    def __summary(self) -> List[Tuple[str, Any]]:
+        return [*self.__fields(), ("Meta", self.meta)]
+
+    def _repr_html_(self) -> str:
+        return html_repr.card(type(self).__name__, self.name, html_repr.fields(self.__fields()[1:]),
+                              html_repr.meta_section(self.meta.items()))
 
     def __repr__(self):
         fields = ", ".join(f"{label}: {value}" for label, value in self.__summary())
