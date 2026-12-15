@@ -6,7 +6,7 @@ import numpy as np
 from .mpl_backend import Plot as MplPlot
 from ..core.data_containers import DataContainer, VariableAxis, VariableTimeAxis, fill_value_mask
 from .istp_hints import is_log_scale, label_from_meta
-from .sparkline import sparkline_svg
+from .preview import heatmap_html, sparkline_svg
 from typing import List
 from enum import Enum
 from copy import copy
@@ -73,12 +73,15 @@ class Plot:
             return PlotType.SPECTRO
         return PlotType.LINE
 
-    def sparkline_html(self) -> str:
-        """A small SVG preview for Jupyter; empty for anything that would not be drawn as lines."""
-        if self._infer_plot_type() != PlotType.LINE:
-            return ""
-        return sparkline_svg(self.axes[0].values, self._masked_values(), labels=self.columns_names,
-                             log=bool(is_log_scale(self.values.meta)))
+    def preview_html(self) -> str:
+        """A small preview for Jupyter: lines, a heatmap for spectrograms, or "" for anything else."""
+        values = self._masked_values()
+        if self._infer_plot_type() == PlotType.LINE:
+            return sparkline_svg(self.axes[0].values, values, labels=self.columns_names,
+                                 log=bool(is_log_scale(self.values.meta)))
+        bins = self.axes[1].values if len(self.axes) > 1 else np.arange(values.shape[-1])
+        logz = is_log_scale(self.values.meta)
+        return heatmap_html(self.axes[0].values, values, bins, log=True if logz is None else logz)
 
     def _spread_along_a_physical_axis(self) -> bool:
         """Without a DISPLAY_TYPE (e.g. CSA), a spectrogram is told from a vector by its second axis: an energy or a
