@@ -7,17 +7,6 @@ from ._common import console, table, warn_if_env_overrides
 
 app = App(name='config', help="Show and change Speasy's configuration.")
 
-_SECRETS = ('password',)
-
-
-def _shown_value(entry: config.ConfigEntry) -> str:
-    value = entry.get()
-    if entry.key2 in _SECRETS:
-        return '********' if value else ''
-    if isinstance(value, set):
-        return ', '.join(sorted(value))
-    return str(value)
-
 
 @app.command
 def show(section: Optional[str] = None) -> int:
@@ -28,7 +17,7 @@ def show(section: Optional[str] = None) -> int:
     section: Optional[str]
         Only show this section, e.g. 'archive'.
     """
-    rows = [(name, _shown_value(entry), config.entry_source(entry), entry.description.split('\n')[0])
+    rows = [(name, config.shown_value(entry), config.entry_source(entry), entry.description.split('\n')[0])
             for name, entry in config.all_entries().items()
             if section is None or name.startswith(f"{section.lower()}.")]
     console().print(table('Entry', 'Value', 'Source', 'Description', rows=rows))
