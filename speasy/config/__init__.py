@@ -14,7 +14,7 @@ import difflib
 
 import appdirs
 
-from ..core import mkdir
+from ..core import html_repr, mkdir
 
 SPEASY_CONFIG_DIR = str(appdirs.user_config_dir(appname="speasy", appauthor="LPP"))
 
@@ -98,8 +98,13 @@ class ConfigEntry:
     def __repr__(self):
         return f"""ConfigEntry: {self.key1}/{self.key2}
     environment variable name: {self.env_var_name}
-    value:                     {self.get()}
+    value:                     {shown_value(self)}
     description:               {self.description}"""
+
+    def _repr_html_(self) -> str:
+        return html_repr.card("ConfigEntry", f"{self.key1}/{self.key2}", html_repr.fields([
+            ("Value", shown_value(self)), ("Source", entry_source(self)), ("Default", self.default),
+            ("Environment variable", self.env_var_name), ("Description", self.description)]))
 
     def get(self):
         """Get configuration entry value. If a default is not provided then raise :class:`~speasy.config.exceptions.UndefinedConfigEntry`.
@@ -158,6 +163,10 @@ class ConfigSection:
             s += f"\n  {entry}\n-------------------------------------------"
         return s
 
+    def _repr_html_(self) -> str:
+        entries = {key: entry for key, entry in vars(self).items() if isinstance(entry, ConfigEntry)}
+        return html_repr.card("Config", self.name, _entries_grid(entries))
+
 
 def all_entries() -> Dict[str, ConfigEntry]:
     """Every config entry, keyed by its 'section.key' name, e.g. 'proxy.url'."""
@@ -174,6 +183,32 @@ def find_entry(name: str) -> ConfigEntry:
     close = difflib.get_close_matches(name.lower(), known, n=1)
     hint = f"did you mean {close[0]}?" if close else "run 'speasy config show' to list them"
     raise ValueError(f"unknown config entry '{name}', {hint}")
+
+
+_SECRETS = ('password',)
+
+
+def shown_value(entry: ConfigEntry) -> str:
+    """The value as it is safe to print: secrets are masked, sets are listed."""
+    value = entry.get()
+    if entry.key2 in _SECRETS:
+        return '********' if value else ''
+    if isinstance(value, set):
+        return ', '.join(sorted(value))
+    return str(value)
+
+
+def _entries_grid(entries: Dict[str, ConfigEntry]) -> str:
+    rows = [(name, shown_value(entry), entry_source(entry), entry.env_var_name, entry.description.split('\n')[0])
+            for name, entry in entries.items()]
+    return html_repr.grid(("Entry", "Value", "Source", "Environment variable", "Description"), rows, len(rows))
+
+
+def _repr_html_() -> str:
+    """Lets Jupyter display ``speasy.config`` itself: IPython looks this up on the module like on any object."""
+    entries = all_entries()
+    return html_repr.card("Speasy config", SPEASY_CONFIG_FILE, html_repr.section(
+        "Entries", _entries_grid(entries), len(entries), expanded=True))
 
 
 def entry_source(entry: ConfigEntry) -> str:

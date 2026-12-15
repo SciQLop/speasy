@@ -3,6 +3,10 @@ from datetime import datetime
 
 import numpy as np
 
+import os
+from unittest.mock import patch
+
+from speasy import config
 from speasy.core import epoch_to_datetime64
 from speasy.core.datetime_range import DateTimeRange
 from speasy.core.hapi.inventory import HapiDatasetIndex
@@ -130,6 +134,31 @@ class IndexHtml(unittest.TestCase):
         finally:
             HapiDatasetIndex.loader = previous
         self.assertEqual(calls, [])
+
+
+@patch.dict(os.environ, {"SPEASY_AMDA_PASSWORD": "hunter2", "SPEASY_AMDA_USERNAME": "bob"})
+class ConfigRepr(unittest.TestCase):
+    def test_text_never_shows_a_password(self):
+        self.assertNotIn("hunter2", repr(config.amda.password))
+        self.assertNotIn("hunter2", repr(config.amda))
+
+    def test_section_html_has_a_row_per_entry(self):
+        html = config.amda._repr_html_()
+        for expected in ("AMDA", "username", "bob", "env", "SPEASY_AMDA_USERNAME", "password", "********"):
+            self.assertIn(expected, html)
+        self.assertNotIn("hunter2", html)
+
+    def test_entry_html(self):
+        html = config.amda.username._repr_html_()
+        for expected in ("AMDA/username", "bob", "env", "SPEASY_AMDA_USERNAME"):
+            self.assertIn(expected, html)
+        self.assertNotIn("hunter2", config.amda.password._repr_html_())
+
+    def test_the_config_module_itself_displays_every_section(self):
+        html = config._repr_html_()
+        for expected in ("amda.username", "proxy.enabled", config.SPEASY_CONFIG_FILE):
+            self.assertIn(expected, html)
+        self.assertNotIn("hunter2", html)
 
 
 if __name__ == '__main__':
