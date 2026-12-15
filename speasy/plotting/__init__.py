@@ -6,6 +6,7 @@ import numpy as np
 from .mpl_backend import Plot as MplPlot
 from ..core.data_containers import DataContainer, VariableAxis, VariableTimeAxis, fill_value_mask
 from .istp_hints import is_log_scale, label_from_meta
+from .sparkline import sparkline_svg
 from typing import List
 from enum import Enum
 from copy import copy
@@ -71,6 +72,13 @@ class Plot:
         if not display_type and (self.values.values.ndim > 2 or self._spread_along_a_physical_axis()):
             return PlotType.SPECTRO
         return PlotType.LINE
+
+    def sparkline_html(self) -> str:
+        """A small SVG preview for Jupyter; empty for anything that would not be drawn as lines."""
+        if self._infer_plot_type() != PlotType.LINE:
+            return ""
+        return sparkline_svg(self.axes[0].values, self._masked_values(), labels=self.columns_names,
+                             log=bool(is_log_scale(self.values.meta)))
 
     def _spread_along_a_physical_axis(self) -> bool:
         """Without a DISPLAY_TYPE (e.g. CSA), a spectrogram is told from a vector by its second axis: an energy or a
