@@ -1239,7 +1239,7 @@ class SpeasyVariable(SpeasyProduct):
 
     def _repr_html_(self) -> str:
         return html_repr.card(type(self).__name__, self.name, html_repr.fields(self.__fields()[1:]),
-                              html_repr.meta_section(self.meta.items()))
+                              self.plot.sparkline_html(), html_repr.meta_section(self.meta.items()))
 
     def __repr__(self):
         fields = ", ".join(f"{label}: {value}" for label, value in self.__summary())
