@@ -255,3 +255,17 @@ intersphinx_mapping = {'python3': ('https://docs.python.org/3', None),
                        'seaborn': ('https://seaborn.pydata.org/', None),
                        'astropy': ('https://docs.astropy.org/en/stable/', None),
                        }
+
+
+def _skip_csa_examples_while_csa_is_down(app, doctree):
+    # any example using the CSA provider, in its docstrings or in the user guide;
+    # ESA's Cluster archive can be down for days, then spz.csa is None; the condition is evaluated when the
+    # examples run, so they run again by themselves once the archive is back
+    from docutils import nodes
+    for node in doctree.findall(nodes.doctest_block):
+        if 'spz.csa.' in node.astext() or '.tree.csa.' in node.astext():
+            node['skipif'] = "__import__('speasy').csa is None"
+
+
+def setup(app):
+    app.connect('doctree-read', _skip_csa_examples_while_csa_is_down)

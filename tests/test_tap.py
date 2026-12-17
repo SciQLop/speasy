@@ -3,8 +3,7 @@ from unittest import mock
 
 from speasy.core import tap
 from speasy.core.tap import TapError
-
-CSA_TAP = "https://csa.esac.esa.int/csa-sl-tap/tap/"
+from csa_status import CSA_TAP, NeedsCSA
 
 _VOTABLE_ERROR = """<?xml version="1.0" encoding="UTF-8"?>
 <VOTABLE version="1.2" xmlns="http://www.ivoa.net/xml/VOTable/v1.2">
@@ -20,7 +19,7 @@ class _Response:
         self.ok = status_code == 200
 
 
-class Query(unittest.TestCase):
+class Query(NeedsCSA, unittest.TestCase):
     def test_rows_are_dicts_keyed_by_column_name(self):
         rows = tap.query(CSA_TAP, "SELECT TOP 2 * FROM csa.v_mission")
         self.assertEqual(len(rows), 2)

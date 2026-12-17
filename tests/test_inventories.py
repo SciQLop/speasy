@@ -7,6 +7,7 @@ from ddt import ddt, data
 import speasy as spz
 from speasy.core.inventory.indexes import from_dict, to_dict, SpeasyIndex, DatasetIndex
 from speasy.core.dataprovider import DataProvider
+from csa_status import skip_if_csa_down
 from speasy.data_providers.cda._inventory_builder._cdf_masters_parser import update_tree
 
 __HERE__ = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +51,8 @@ class FromDictAndToDictPreserveInventory(unittest.TestCase):
     # Names, not spz.<provider>: providers start on first access, and this list is evaluated at import.
     @data("amda", "cda", "ssc", "csa")
     def test_from_dict_and_to_dict_preserve_inventory(self, provider_name: str):
+        if provider_name == "csa":
+            skip_if_csa_down(self)
         provider: DataProvider = getattr(spz, provider_name)
         inventory = provider._inventory(provider_name=provider.provider_name, disable_proxy=True)
         self.assertInventoryEqual(inventory, from_dict(to_dict(inventory, version=2), version=2))

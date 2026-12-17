@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from ddt import data, ddt, unpack
 
 import speasy as spz
+from csa_status import skip_if_csa_down
 from speasy.core.requests_scheduling.request_dispatch import _enabled_provider_names
 
 
@@ -121,6 +122,8 @@ class SpeasyGetData(unittest.TestCase):
     def test_get_data(self, kw):
         if "GITHUB_ACTION" in os.environ and os.environ.get("RUNNER_OS") == "Windows":
             self.skipTest("skip weirdly failing tests on windows")
+        if str(kw.get("product", "")).startswith("csa/"):
+            skip_if_csa_down(self)
         result = spz.get_data(**kw,
                               disable_cache=True)
         self.assertIsNotNone(result)

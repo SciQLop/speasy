@@ -62,4 +62,6 @@ jobs:
       env:
         SPEASY_AMDA_USERNAME: ${{ secrets.SPEASY_AMDA_USERNAME }}
         SPEASY_AMDA_PASSWORD: ${{ secrets.SPEASY_AMDA_PASSWORD }}
+        # nothing here fetches from CSA, but speasy < 1.9 starts every provider at import and dies if CSA is down
+        SPEASY_CORE_DISABLED_PROVIDERS: "csa"
       run: python .github/scripts/upgrade_path_driver.py --versions "${{ matrix.versions }}"
