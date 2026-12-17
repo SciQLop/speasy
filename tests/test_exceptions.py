@@ -5,6 +5,7 @@ import unittest
 from ddt import data, ddt, unpack
 
 import speasy as spz
+from csa_status import skip_if_csa_down
 
 START, STOP = "2020-01-01", "2020-01-01T01"
 
@@ -54,6 +55,7 @@ class UnknownIdsRaiseUnknownProduct(unittest.TestCase):
 
     def test_an_unknown_csa_dataset_has_no_last_update(self):
         # it was a bare KeyError
+        skip_if_csa_down(self)
         from speasy.core.exceptions import UnknownDataset
         with self.assertRaisesRegex(UnknownDataset, "Unknown dataset: NOT_A_DATASET"):
             spz.csa.product_last_update("NOT_A_DATASET/not_a_variable")

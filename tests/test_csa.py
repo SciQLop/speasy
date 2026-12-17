@@ -17,6 +17,7 @@ from speasy.data_providers.csa import (_download_variable, _load_variable, cache
 
 sys.path.insert(0, os.path.dirname(__file__))
 from test_cef_codec import SCALAR  # noqa: E402
+from csa_status import NeedsCSA  # noqa: E402
 
 
 class CSAProductIds(unittest.TestCase):
@@ -25,7 +26,7 @@ class CSAProductIds(unittest.TestCase):
             to_dataset_and_variable("csa/C1_CP_FGM_SPIN/B_vec_xyz_gse__C1_CP_FGM_SPIN")
 
 
-class CSAInventory(unittest.TestCase):
+class CSAInventory(NeedsCSA, unittest.TestCase):
     def test_can_get_full_inventory_without_proxy(self):
         # patch.dict restores the variable: popping it would turn the proxy on for the tests run after this one
         with mock.patch.dict(os.environ, {spz.config.proxy.enabled.env_var_name: "False"}):
@@ -174,7 +175,7 @@ class CSAAnswers(unittest.TestCase):
         self.assertEqual(len(_download_answered(200, content=_csa_like_archive(SCALAR).getvalue())), 3)
 
 
-class CSALiveCef(unittest.TestCase):
+class CSALiveCef(NeedsCSA, unittest.TestCase):
     """Through the proxy when it is enabled: speasy-proxy >= 0.27.0 lists CEF-only datasets and serves both formats."""
 
     def test_cef_only_product(self):
