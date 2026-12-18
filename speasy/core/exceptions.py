@@ -95,6 +95,10 @@ class HapiServerUnavailable(HapiError, ConnectionError):
     """The server, or the dataset needed, could not be loaded"""
 
 
+class HostDown(SpeasyError, ConnectionError):
+    """A host did not answer recently, so the request was not sent; it is tried again after a delay."""
+
+
 class MissingCredentials(SpeasyError):
     """An AMDA (or other IMPEx) request needs a login, and none is configured."""
 
