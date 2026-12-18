@@ -23,8 +23,9 @@ from .istp import _resolve_url_type
 _STEPS, _COLUMNS, _CHANNELS = 32, 32, 30
 _BLOCK = 1 + _STEPS
 _INVALID_AZIMUTH = 999.99
-_CHANNEL_ROW = re.compile(r"^\d\d\s+(-?[\d.]+)\s+([\d.]+)\s*$")
-_ENERGY_ROW = re.compile(r"^[0-9a-f]{2}(?:\s+([\d.]+)\s+([\d.]+)\s+[\d.]+\s+[\d.]+)?\s*$")
+# the shape of the table rows; their values are read by splitting them
+_CHANNEL_ROW = re.compile(r"^\d\d\s+-?[\d.]+\s+[\d.]+$")
+_ENERGY_ROW = re.compile(r"^[0-9a-f]{2}(?:(?:\s+[\d.]+){4})?$")
 _ACCUMULATION_TIME = re.compile(r"^dt:\s+([\d.eE+-]+)", re.MULTILINE)
 _FLUX_UNITS = "cm^-2 s^-1 sr^-1 eV^-1"
 
@@ -49,8 +50,10 @@ def _table(header: List[str], heading: str, row: re.Pattern, size: int) -> List[
     return rows
 
 
-def _column(rows: List[re.Match], group: int) -> np.ndarray:
-    return np.array([float(m.group(group)) if m.group(group) else np.nan for m in rows])
+def _column(rows: List[re.Match], index: int) -> np.ndarray:
+    """The index-th field of each row, NaN where the row stops before it."""
+    fields = [m.string.split() for m in rows]
+    return np.array([float(f[index]) if len(f) > index else np.nan for f in fields])
 
 
 def _energy_table(header: List[str]) -> tuple[np.ndarray, np.ndarray]:
