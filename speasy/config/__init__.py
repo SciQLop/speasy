@@ -289,6 +289,10 @@ Example: {"http://example.com": "http://localhost:8000"}""",
                                         "description": """User agent to use for HTTP requests.
 This is useful to identify the application making the request.
 If not set, it will use the default user agent of the speasy package."""},
+                     host_down_retry_delay={"default": 300,
+                                            "description": """Seconds during which a host that did not answer is skipped.
+Requests to it fail at once instead of waiting for the timeout again; the first request after the delay tries it.""",
+                                            "type_ctor": int},
                      urlib_pool_size={"default": 10,
                                       "description": """Sets the maximum number of connections to keep in the pool.
 This is useful to avoid creating a new connection for each request.""",

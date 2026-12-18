@@ -3,12 +3,14 @@ import logging
 import os
 import platform
 import re
+import threading
 import time
 from functools import partial, cache
 from typing import Optional, Dict
 
 import urllib3.response
 from urllib3 import PoolManager, ProxyManager
+from urllib3.exceptions import MaxRetryError, TimeoutError as NoAnswer
 from urllib3.util.retry import Retry
 from urllib3.util.timeout import Timeout
 import certifi
@@ -16,6 +18,7 @@ import netrc
 
 from speasy import __version__
 from speasy.config import core as core_config
+from .exceptions import HostDown
 from .url_utils import host_and_port, ApplyRewriteRules
 from .platform import is_running_on_wasm
 
@@ -65,6 +68,47 @@ def _connection_manager_builder():
 
 
 pool = _connection_manager_builder()
+
+# 'host:port' -> time (_now()) from which it may be requested again; NoAnswer covers refused connections, unknown
+# names and timeouts, not HTTP error statuses: those hosts did answer
+_down_hosts: Dict[str, float] = {}
+_down_hosts_lock = threading.Lock()
+
+
+def _now() -> float:
+    return time.monotonic()
+
+
+def _skip_if_down(host: str) -> None:
+    with _down_hosts_lock:
+        retry_at = _down_hosts.get(host)
+    if retry_at is not None and _now() < retry_at:
+        entry = core_config.host_down_retry_delay
+        raise HostDown(f"{host} did not answer a recent request, so this one was not sent; it will be retried after "
+                       f"{retry_at - _now():.0f} s. The delay is set by {entry.env_var_name} "
+                       f"(default {entry.default} s).")
+
+
+def _remember_answer(host: str, answered: bool) -> None:
+    with _down_hosts_lock:
+        if answered:
+            _down_hosts.pop(host, None)
+        else:
+            _down_hosts[host] = _now() + core_config.host_down_retry_delay.get()
+
+
+def _unless_host_is_down(url: str, send):
+    host, port = host_and_port(url)
+    host = f"{host}:{port}"
+    _skip_if_down(host)
+    try:
+        response = send()
+    except MaxRetryError as e:
+        if isinstance(e.reason, NoAnswer):
+            _remember_answer(host, answered=False)
+        raise
+    _remember_answer(host, answered=True)
+    return response
 
 
 class Response:
@@ -199,9 +243,9 @@ class _HttpVerb:
     def __call__(self, url, headers: dict = None, params: dict = None, timeout: int = DEFAULT_TIMEOUT,
                  **kwargs) -> Response:
         # self._adapter.timeout = timeout
-        return Response(
-            self._verb(url=url, headers=_build_headers(url=url, headers=headers), fields=params,
-                       timeout=_as_timeout(timeout), **kwargs))
+        return Response(_unless_host_is_down(url, lambda: self._verb(
+            url=url, headers=_build_headers(url=url, headers=headers), fields=params, timeout=_as_timeout(timeout),
+            **kwargs)))
 
 
 get = _HttpVerb("GET")
@@ -211,9 +255,8 @@ head = _HttpVerb("HEAD")
 
 @ApplyRewriteRules()
 def urlopen(url, timeout: int = DEFAULT_TIMEOUT, headers: dict = None) -> Response:
-    return Response(
-        pool.urlopen(method="GET", url=url, headers=_build_headers(url=url, headers=headers),
-                     timeout=_as_timeout(timeout)))
+    return Response(_unless_host_is_down(url, lambda: pool.urlopen(
+        method="GET", url=url, headers=_build_headers(url=url, headers=headers), timeout=_as_timeout(timeout))))
 
 
 def _wasm_is_server_up(*args, **kwargs) -> bool:
@@ -258,6 +301,15 @@ def is_server_up(url: Optional[str] = None, host: Optional[str] = None, port: Op
 
     elif host is None or port is None:
         raise ValueError("Either url or host and port must be provided")
+    with _down_hosts_lock:
+        if _now() < _down_hosts.get(f"{host}:{port}", 0.):
+            return False
+    up = _can_connect(host, port, timeout, retries)
+    _remember_answer(f"{host}:{port}", answered=up)
+    return up
+
+
+def _can_connect(host: str, port, timeout: int, retries: int) -> bool:
     import socks
     for _ in range(retries):
         try:
