@@ -152,8 +152,9 @@ class ReimeiOrbitCodec(unittest.TestCase):
                              ["position", "velocity", "footprint", "invlat", "mlt"])
 
     def test_not_an_orbit_file_says_so(self):
+        codec = get_codec("reimei/orbit")
         with self.assertRaisesRegex(ValueError, "not a REIMEI Level-2 orbit file"):
-            get_codec("reimei/orbit").load_variable(variable="position", file=b"just some text\n")
+            codec.load_variable(variable="position", file=b"just some text\n")
 
 
 GAS = b"""20060228 10:02:13.9007 1F115710 37333 1498 21536
@@ -174,8 +175,9 @@ class ReimeiGasCodec(unittest.TestCase):
         self.assertListEqual(get_codec("reimei/gas").list_variables(GAS), ["magnetic_field"])
 
     def test_not_a_gas_file_says_so(self):
+        codec = get_codec("reimei/gas")
         with self.assertRaisesRegex(ValueError, "not a REIMEI Level-2 GAS file"):
-            get_codec("reimei/gas").load_variable(variable="magnetic_field", file=b"just some text\n")
+            codec.load_variable(variable="magnetic_field", file=b"just some text\n")
 
 
 class ReimeiL2FromDarts(unittest.TestCase):
@@ -225,7 +227,7 @@ class ReimeiArchiveNodes(unittest.TestCase):
 
     def test_orbit_and_magnetic_field_are_listed(self):
         reimei = self.root.darts.REIMEI
-        self.assertTrue({"position", "velocity", "footprint", "invlat", "mlt"} <= set(reimei.orbit.__dict__))
+        self.assertLessEqual({"position", "velocity", "footprint", "invlat", "mlt"}, set(reimei.orbit.__dict__))
         self.assertIn("magnetic_field", reimei.gas_l2.__dict__)
         for node in (reimei.orbit.position, reimei.gas_l2.magnetic_field):
             self.assertIn("DARTS", node.Acknowledgement)
