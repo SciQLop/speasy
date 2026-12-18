@@ -62,4 +62,7 @@ jobs:
       env:
         SPEASY_AMDA_USERNAME: ${{ secrets.SPEASY_AMDA_USERNAME }}
         SPEASY_AMDA_PASSWORD: ${{ secrets.SPEASY_AMDA_PASSWORD }}
+        # nothing here fetches from the archive provider, but speasy 1.5.2 builds its bundled THEMIS/CDPP inventory
+        # at import and dies when CDPP's server misbehaves (a broken redirect, 2026-12)
+        SPEASY_CORE_DISABLED_PROVIDERS: "archive"
       run: python .github/scripts/upgrade_path_driver.py --versions "${{ matrix.versions }}"
