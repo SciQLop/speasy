@@ -118,11 +118,26 @@ def spilt_range(split_frequency: str, start_time: AnyDateTimeType, stop_time: An
 _ONE_PERIOD = {'daily': relativedelta(days=1), 'monthly': relativedelta(months=1), 'yearly': relativedelta(years=1)}
 
 
-def _folder_dates(split_frequency: str, start: datetime, stop: datetime, list_next_folder: bool) -> List[datetime]:
-    """The dates whose folders hold the files of [start, stop]; with list_next_folder, one period further."""
+def _folder_dates(split_frequency: str, start: datetime, stop: datetime, list_next_folder: bool,
+                  list_previous_folder: bool) -> List[datetime]:
+    """The dates whose folders hold the files of [start, stop], extended one period on each side when asked."""
+    one_period = _ONE_PERIOD.get(split_frequency.lower(), relativedelta())
     if list_next_folder:
-        stop = stop + _ONE_PERIOD.get(split_frequency.lower(), relativedelta())
+        stop = stop + one_period
+    if list_previous_folder:
+        start = start - one_period
     return spilt_range(split_frequency, start, stop)
+
+
+def _names_hold_only_starts(fname_regex: str | re.Pattern) -> bool:
+    return 'stop' not in re.compile(fname_regex).groupindex
+
+
+def _end_at_next_start(ranges: List[Tuple[str, Tuple[datetime, datetime | None]]]) -> List[
+        Tuple[str, Tuple[datetime, datetime | None]]]:
+    """Ranges sorted by start; a file with no stop ends where the next one starts, whichever folder holds it."""
+    next_starts = [start for _, (start, _) in ranges[1:]] + [None]
+    return [(f, (s, e if e is not None else next_start)) for (f, (s, e)), next_start in zip(ranges, next_starts)]
 
 
 def _parse_date(date: str | datetime, date_format: str | None = None) -> datetime | None:
@@ -247,10 +262,13 @@ class RandomSplitDirectDownload:
                    fname_regex: str, date_format=None, force_refresh=False, prefer_cache=False,
                    list_next_folder=False) -> List[str]:
 
-        keep = []
         start_time = make_utc_datetime(start_time)
         stop_time = make_utc_datetime(stop_time)
-        for start in _folder_dates(split_frequency, start_time, stop_time, list_next_folder):
+        # a file named with its start only can cover the beginning of the next period: list the previous folder too
+        # simplify: one period back; a file spanning more than a whole period would still be missed
+        only_starts = _names_hold_only_starts(fname_regex)
+        ranges = []
+        for start in _folder_dates(split_frequency, start_time, stop_time, list_next_folder, only_starts):
 
             base_ulr = apply_date_format(url_pattern, start)
             folder_url, folder_regex = base_ulr.rsplit('/', 1)
@@ -260,14 +278,10 @@ class RandomSplitDirectDownload:
                 # it for itself, so the listing map_ranges reads is refreshed from here instead.
                 list_remote_files(folder_url, re.compile(folder_regex), force_refresh=True)
 
-            files = filter_ranges(
-                map_ranges(base_ulr, fname_regex=fname_regex, date_format=date_format, force_refresh=force_refresh,
-                           prefer_cache=prefer_cache),
-                start_time, stop_time)
-
-            if len(files):
-                keep.extend([f'{folder_url}/{f}' for f in files])
-        return keep
+            ranges += [(f'{folder_url}/{f}', r) for f, r in map_ranges(
+                base_ulr, fname_regex=fname_regex, date_format=date_format, force_refresh=force_refresh,
+                prefer_cache=prefer_cache)]
+        return filter_ranges(_end_at_next_start(sorted(ranges, key=lambda r: r[1][0])), start_time, stop_time)
 
     @staticmethod
     def get_product(url_pattern: str, variable: str, start_time: AnyDateTimeType, stop_time: AnyDateTimeType,
