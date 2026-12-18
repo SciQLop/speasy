@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from multiprocessing import Pool
 from ddt import ddt, data, unpack
@@ -413,6 +414,50 @@ class DirectArchiveDownloader(unittest.TestCase):
             found = dad.RandomSplitDirectDownload.list_files(**self._reimei_like_archive(archive),
                                                              list_next_folder=True)
         self.assertIn('RE_ESA_20080229111427.L2', [url.rsplit('/', 1)[-1] for url in found])
+
+    def _orbit_like_archive(self, archive):
+        # REIMEI orbit files hold 3 to 4 days from the time in their name: the one of 2006-02-27 covers 2006-03-01
+        layout = {'2006/02': ['RE_orbit_200602240000.L2', 'RE_orbit_200602270000.L2'],
+                  '2006/03': ['RE_orbit_200603030000.L2', 'RE_orbit_200603060000.L2']}
+        for folder, names in layout.items():
+            os.makedirs(f"{archive}/{folder}")
+            for name in names:
+                open(f"{archive}/{folder}/{name}", 'w').close()
+        return dict(split_frequency='monthly', url_pattern=archive + r"/{Y}/{M:02d}/RE_orbit_\d+\.L2",
+                    fname_regex=r"RE_orbit_(?P<start>\d+)\.L2", date_format='%Y%m%d%H%M')
+
+    def _orbit_files(self, start, stop):
+        with tempfile.TemporaryDirectory() as archive:
+            found = dad.RandomSplitDirectDownload.list_files(**self._orbit_like_archive(archive),
+                                                             start_time=start, stop_time=stop)
+        return [url.rsplit('/', 1)[-1] for url in found]
+
+    def test_the_start_of_a_period_is_read_from_the_last_file_of_the_previous_folder(self):
+        self.assertListEqual(self._orbit_files('2006-03-01', '2006-03-02'), ['RE_orbit_200602270000.L2'])
+
+    def test_the_last_file_of_a_folder_ends_where_the_next_folder_starts(self):
+        # it would be downloaded for every request of the month otherwise
+        self.assertListEqual(self._orbit_files('2006-03-07', '2006-03-08'), ['RE_orbit_200603060000.L2'])
+
+    def test_a_range_across_two_folders_reads_each_file_once(self):
+        self.assertListEqual(self._orbit_files('2006-02-28', '2006-03-04'),
+                             ['RE_orbit_200602270000.L2', 'RE_orbit_200603030000.L2'])
+
+    def test_a_missing_previous_folder_is_not_an_error(self):
+        # the month before the first file of a dataset has no folder
+        self.assertListEqual(self._orbit_files('2006-02-25', '2006-02-26'), ['RE_orbit_200602240000.L2'])
+
+    def test_files_named_with_their_stop_do_not_list_the_previous_folder(self):
+        with tempfile.TemporaryDirectory() as archive:
+            for folder, name in (('2006/02', 'f_20060227_20060303.cdf'), ('2006/03', 'f_20060303_20060306.cdf')):
+                os.makedirs(f"{archive}/{folder}")
+                open(f"{archive}/{folder}/{name}", 'w').close()
+            with mock.patch.object(dad, 'map_ranges', wraps=dad.map_ranges) as map_ranges:
+                dad.RandomSplitDirectDownload.list_files(
+                    split_frequency='monthly', url_pattern=archive + r"/{Y}/{M:02d}/f_\d+_\d+\.cdf",
+                    fname_regex=r"f_(?P<start>\d+)_(?P<stop>\d+)\.cdf", start_time='2006-03-04',
+                    stop_time='2006-03-05')
+        self.assertEqual([call.args[0].split('/')[-2] for call in map_ranges.call_args_list], ['03'])
 
     def test_list_next_folder_reaches_the_listing_not_the_file_reader(self):
         read = []

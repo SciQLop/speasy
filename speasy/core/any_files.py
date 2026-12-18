@@ -160,7 +160,8 @@ def any_loc_open(url, timeout: int = http.DEFAULT_TIMEOUT, headers: dict | None 
 
 
 def _list_local_files(path: str) -> List[str]:
-    return os.listdir(path)
+    # a missing folder lists as empty, like a remote one answering 404
+    return os.listdir(path) if os.path.isdir(path) else []
 
 
 def _make_remote_files_relative(ref_path: str, path: str):
