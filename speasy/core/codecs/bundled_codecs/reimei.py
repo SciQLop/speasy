@@ -1,12 +1,17 @@
-"""REIMEI (INDEX) Level-2 ESA/ISA particle files, as JAXA DARTS serves them.
+"""REIMEI (INDEX) Level-2 files, as JAXA DARTS serves them: ESA/ISA particles, orbit and GAS magnetic field.
 
-Format: an ASCII header in ``###`` sections (calibration tables, then ``###FORMAT``), then ``###DATA``: one block
+ESA/ISA: an ASCII header in ``###`` sections (calibration tables, then ``###FORMAT``), then ``###DATA``: one block
 per sweep, a ``yyyymmdd hh:mm:ss.ssss counter`` line followed by 32 lines, one per energy step, of
 ``total gomi ch00 … ch29`` counts. See https://github.com/SciQLop/speasy/issues/437.
+
+Orbit: a header describing the columns, then one ``yyyymmdd hh:mm:ss.ssss`` line per second.
+
+GAS (Geomagnetic Aspect Sensor): no header, ``yyyymmdd hh:mm:ss.ssss counter Bx By Bz`` lines. Nothing documents
+the columns: they are nT in the satellite axes of the RE_ATT files, as IGRF rotated into those axes matches them.
 """
 import io
 import re
-from typing import AnyStr, Dict, List, Mapping
+from typing import AnyStr, Callable, Dict, List, Mapping
 
 import numpy as np
 
@@ -18,8 +23,10 @@ from .istp import _resolve_url_type
 _STEPS, _COLUMNS, _CHANNELS = 32, 32, 30
 _BLOCK = 1 + _STEPS
 _INVALID_AZIMUTH = 999.99
-_CHANNEL_ROW = re.compile(r"^\d\d\s+(-?[\d.]+)\s+[\d.]+\s*$")
-_ENERGY_ROW = re.compile(r"^[0-9a-f]{2}(?:\s+([\d.]+)\s+[\d.]+\s+[\d.]+\s+[\d.]+)?\s*$")
+_CHANNEL_ROW = re.compile(r"^\d\d\s+(-?[\d.]+)\s+([\d.]+)\s*$")
+_ENERGY_ROW = re.compile(r"^[0-9a-f]{2}(?:\s+([\d.]+)\s+([\d.]+)\s+[\d.]+\s+[\d.]+)?\s*$")
+_ACCUMULATION_TIME = re.compile(r"^dt:\s+([\d.eE+-]+)", re.MULTILINE)
+_FLUX_UNITS = "cm^-2 s^-1 sr^-1 eV^-1"
 
 
 def _text(file: Buffer | str | io.IOBase, cache_remote_files: bool) -> str | None:
@@ -30,8 +37,8 @@ def _text(file: Buffer | str | io.IOBase, cache_remote_files: bool) -> str | Non
     return None if content is None else content.decode("ascii", errors="replace")
 
 
-def _not_reimei(missing: str) -> ValueError:
-    return ValueError(f"This is not a REIMEI Level-2 ESA/ISA file: no {missing} found")
+def _not_reimei(missing: str, kind: str = "ESA/ISA") -> ValueError:
+    return ValueError(f"This is not a REIMEI Level-2 {kind} file: no {missing} found")
 
 
 def _table(header: List[str], heading: str, row: re.Pattern, size: int) -> List[re.Match]:
@@ -42,16 +49,28 @@ def _table(header: List[str], heading: str, row: re.Pattern, size: int) -> List[
     return rows
 
 
-def _energies(header: List[str]) -> np.ndarray:
-    # steps 01 and 11 have no energy: the high voltage is still ramping up there
+def _column(rows: List[re.Match], group: int) -> np.ndarray:
+    return np.array([float(m.group(group)) if m.group(group) else np.nan for m in rows])
+
+
+def _energy_table(header: List[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Energies and efficiencies; steps 01 and 11 have neither: the high voltage is still ramping up there."""
     rows = _table(header, "Step Energy", _ENERGY_ROW, _STEPS)
-    return np.array([float(m.group(1)) if m.group(1) else np.nan for m in rows])
+    return _column(rows, 1), _column(rows, 2)
 
 
-def _azimuths(header: List[str]) -> np.ndarray:
+def _channel_table(header: List[str]) -> tuple[np.ndarray, np.ndarray]:
+    """Azimuths and G-factors [cm^2 sr eV/eV]; unusable channels have neither (azimuth 999.99, G-factor 0)."""
     rows = _table(header, "CH  Az", _CHANNEL_ROW, _CHANNELS)
-    azimuths = np.array([float(m.group(1)) for m in rows])
-    return np.where(azimuths == _INVALID_AZIMUTH, np.nan, azimuths)
+    azimuths, gfactors = _column(rows, 1), _column(rows, 2) / 1000.   # tabulated times 1000
+    return np.where(azimuths == _INVALID_AZIMUTH, np.nan, azimuths), np.where(gfactors > 0, gfactors, np.nan)
+
+
+def _accumulation_time(header: str) -> float:
+    match = _ACCUMULATION_TIME.search(header)
+    if match is None:
+        raise _not_reimei("'dt:' accumulation time")
+    return float(match.group(1))
 
 
 def _times(lines: List[str]) -> np.ndarray:
@@ -65,39 +84,93 @@ def _sweeps(data: List[str]) -> tuple[np.ndarray, np.ndarray]:
     return _times(blocks[:, 0].tolist()), counts.reshape(len(blocks), _STEPS, _COLUMNS)
 
 
-def _parse(text: str) -> Dict[str, SpeasyVariable]:
+def _variable(times: np.ndarray, name: str, values: np.ndarray, meta: Dict, axes: List[VariableAxis] = (),
+              columns: List[str] | None = None) -> SpeasyVariable:
+    return SpeasyVariable(axes=[VariableTimeAxis(values=times)] + list(axes),
+                          values=DataContainer(values=values, name=name, is_time_dependent=True, meta=meta),
+                          columns=columns)
+
+
+def _particles(text: str) -> Dict[str, SpeasyVariable]:
     header, marker, data = text.partition("###DATA")
     if not marker:
         raise _not_reimei("###DATA section")
-    header = header.splitlines()
+    lines = header.splitlines()
+    energies, efficiencies = _energy_table(lines)
+    azimuths, gfactors = _channel_table(lines)
+    dt = _accumulation_time(header)
     times, counts = _sweeps([line for line in data.splitlines() if line.strip()])
-    energy = VariableAxis(values=_energies(header), name="energy", meta={"UNITS": "eV", "CATDESC": "Energy step"})
-    azimuth = VariableAxis(values=_azimuths(header), name="azimuth",
+    energy = VariableAxis(values=energies, name="energy", meta={"UNITS": "eV", "CATDESC": "Energy step"})
+    azimuth = VariableAxis(values=azimuths, name="azimuth",
                            meta={"UNITS": "deg", "CATDESC": "Channel azimuth in satellite coordinates"})
+    channels = counts[:, :, 2:]
+    flux = channels / (efficiencies[None, :, None] * gfactors[None, None, :] * energies[None, :, None] * dt)
 
-    def variable(name: str, values: np.ndarray, axes: List[VariableAxis], description: str) -> SpeasyVariable:
-        return SpeasyVariable(axes=[VariableTimeAxis(values=times)] + axes,
-                              values=DataContainer(values=values, name=name, is_time_dependent=True,
-                                                   meta={"UNITS": "counts", "CATDESC": description}))
+    def counted(name: str, values: np.ndarray, axes: List[VariableAxis], description: str) -> SpeasyVariable:
+        return _variable(times, name, values, {"UNITS": "counts", "CATDESC": description}, axes)
 
-    return {"counts": variable("counts", counts[:, :, 2:], [energy, azimuth], "Counts per energy step and channel"),
-            "total": variable("total", counts[:, :, 0], [energy], "Total counts per energy step"),
-            "gomi": variable("gomi", counts[:, :, 1], [energy], "'gomi' counts per energy step, as the file names them")}
+    return {"counts": counted("counts", channels, [energy, azimuth], "Counts per energy step and channel"),
+            "flux": _variable(times, "flux", flux, {
+                "UNITS": _FLUX_UNITS, "CATDESC": "Differential flux per energy step and channel, "
+                                                 "J = C / (effi * Gfac * K * dt) with the file's calibration"},
+                              [energy, azimuth]),
+            "total": counted("total", counts[:, :, 0], [energy], "Total counts per energy step"),
+            "gomi": counted("gomi", counts[:, :, 1], [energy], "'gomi' counts per energy step, as the file names them")}
 
 
-_VARIABLES = ("counts", "total", "gomi")
+# name: (columns of the file after date and time, column names, metadata)
+_ORBIT = {
+    "position": ([0, 1, 2], ["gdlat", "gdlon", "alt"],
+                 {"UNITS": "deg, deg, km", "CATDESC": "Satellite location, Geodetic coordinates"}),
+    "velocity": ([3, 4, 5], ["vx", "vy", "vz"],
+                 {"UNITS": "km/s", "CATDESC": "Satellite velocity", "COORDINATE_SYSTEM": "GEI_J2000"}),
+    "footprint": ([6, 7, 8], ["fgdlat", "fgdlon", "falt"],
+                  {"UNITS": "deg, deg, km", "CATDESC": "Footprint location, Geodetic coordinates"}),
+    "invlat": ([9], ["invlat"], {"UNITS": "deg", "CATDESC": "AACGM latitude"}),
+    "mlt": ([10], ["mlt"], {"UNITS": "h", "CATDESC": "Magnetic local time"}),
+}
+_ORBIT_COLUMNS = 2 + 11
 
 
-@register_codec
-class ReimeiL2(CodecInterface):
-    """Read-only codec for the REIMEI (INDEX) Level-2 ESA and ISA files of JAXA DARTS: counts only."""
+def _rows(lines: List[str], size: int) -> np.ndarray:
+    """The lines of `size` fields starting with a yyyymmdd date, as an array of strings."""
+    rows = [fields for fields in map(str.split, lines) if len(fields) == size and re.fullmatch(r"\d{8}", fields[0])]
+    return np.array(rows, dtype=str).reshape(-1, size)
+
+
+def _orbit(text: str) -> Dict[str, SpeasyVariable]:
+    _, marker, data = text.partition("\nyyyymmdd")
+    rows = _rows(data.splitlines()[1:], _ORBIT_COLUMNS)
+    if not marker or not len(rows):
+        raise _not_reimei("'yyyymmdd hh:mm:ss' column line followed by data", kind="orbit")
+    times = _times([f"{date} {time}" for date, time in rows[:, :2]])
+    values = rows[:, 2:].astype(float)
+    return {name: _variable(times, name, values[:, columns], dict(meta), columns=names)
+            for name, (columns, names, meta) in _ORBIT.items()}
+
+
+def _gas(text: str) -> Dict[str, SpeasyVariable]:
+    rows = _rows(text.splitlines(), 6)
+    if not len(rows):
+        raise _not_reimei("'yyyymmdd hh:mm:ss.ssss counter Bx By Bz' line", kind="GAS")
+    times = _times([f"{date} {time}" for date, time in rows[:, :2]])
+    return {"magnetic_field": _variable(times, "magnetic_field", rows[:, 3:].astype(float), {
+        "UNITS": "nT", "CATDESC": "Magnetic field from the Geomagnetic Aspect Sensor (GAS)",
+        "COORDINATE_SYSTEM": "satellite"}, columns=["Bx", "By", "Bz"])}
+
+
+class _ReimeiCodec(CodecInterface):
+    """Read-only codec for one kind of REIMEI Level-2 file: a parser and the variables it gives."""
+    _parse: Callable[[str], Dict[str, SpeasyVariable]]
+    _variables: List[str]
+    _kind: str
 
     def load_variables(self, variables: List[AnyStr], file: Buffer | str | io.IOBase, cache_remote_files=True,
                        **kwargs) -> Mapping[AnyStr, SpeasyVariable | None] | None:
         text = _text(file, cache_remote_files)
         if text is None:
             return None
-        parsed = _parse(text)
+        parsed = type(self)._parse(text)
         return {name: parsed.get(name) for name in variables}
 
     def load_variable(self, variable: AnyStr, file: Buffer | str | io.IOBase, cache_remote_files=True,
@@ -106,11 +179,11 @@ class ReimeiL2(CodecInterface):
         return loaded[variable] if loaded is not None else None
 
     def list_variables(self, file: Buffer | str | io.IOBase) -> List[str]:
-        return list(_VARIABLES)
+        return list(self._variables)
 
     def save_variables(self, variables: List[SpeasyVariable], file: str | io.IOBase | None = None,
                        **kwargs) -> bool | Buffer:
-        raise NotImplementedError("Speasy reads REIMEI Level-2 files but can't write them")
+        raise NotImplementedError(f"Speasy reads REIMEI Level-2 {self._kind} files but can't write them")
 
     @property
     def supported_extensions(self) -> List[str]:
@@ -120,6 +193,38 @@ class ReimeiL2(CodecInterface):
     def supported_mimetypes(self) -> List[str]:
         return []
 
+
+@register_codec
+class ReimeiL2(_ReimeiCodec):
+    """REIMEI (INDEX) Level-2 ESA and ISA particle files: counts, and the flux their header's calibration gives."""
+    _parse = _particles
+    _variables = ["counts", "flux", "total", "gomi"]
+    _kind = "ESA/ISA"
+
     @property
     def name(self) -> str:
         return "reimei/l2"
+
+
+@register_codec
+class ReimeiOrbit(_ReimeiCodec):
+    """REIMEI Level-2 orbit files: position, velocity, footprint, AACGM latitude and MLT."""
+    _parse = _orbit
+    _variables = list(_ORBIT)
+    _kind = "orbit"
+
+    @property
+    def name(self) -> str:
+        return "reimei/orbit"
+
+
+@register_codec
+class ReimeiGas(_ReimeiCodec):
+    """REIMEI Level-2 GAS files: the magnetic field in the satellite axes."""
+    _parse = _gas
+    _variables = ["magnetic_field"]
+    _kind = "GAS"
+
+    @property
+    def name(self) -> str:
+        return "reimei/gas"

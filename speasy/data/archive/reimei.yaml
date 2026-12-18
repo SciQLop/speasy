@@ -1,4 +1,5 @@
-# REIMEI (INDEX) Level-2 particle data from JAXA DARTS, read with the reimei/l2 codec (counts only).
+# REIMEI (INDEX) Level-2 data from JAXA DARTS: ESA/ISA particles (reimei/l2), orbit (reimei/orbit) and the GAS
+# magnetic field (reimei/gas).
 # Open data under the ISAS data policy (https://www.isas.jaxa.jp/en/researchers/data-policy/), to be
 # acknowledged as the dataset page asks: https://darts.isas.jaxa.jp/en/datasets/darts:reimei-level2-data
 # DARTS files the passes of a month's last day in the next month's folder, hence list_next_folder.
@@ -14,7 +15,7 @@ esa_l2:
   meta:
     Mission_group: REIMEI
     Descriptor: ESA>Electron Spectrum Analyzer (INDEX)
-    Data_type: L2>Level-2 counts
+    Data_type: L2>Level-2 counts and flux
     Acknowledgement: &esa_acknowledgement >-
       Reimei electron data were provided by K. Asamura and M. Hirahara through DARTS at Institute of
       Space and Astronautical Science, JAXA in Japan.
@@ -22,6 +23,10 @@ esa_l2:
     counts:
       meta:
         CATDESC: Electron counts per energy step and channel
+        Acknowledgement: *esa_acknowledgement
+    flux:
+      meta:
+        CATDESC: Electron differential flux per energy step and channel, from the calibration in each file header
         Acknowledgement: *esa_acknowledgement
     total:
       meta:
@@ -45,7 +50,7 @@ isa_l2:
   meta:
     Mission_group: REIMEI
     Descriptor: ISA>Ion Spectrum Analyzer (INDEX)
-    Data_type: L2>Level-2 counts
+    Data_type: L2>Level-2 counts and flux
     Acknowledgement: &isa_acknowledgement >-
       Reimei ion data were provided by K. Asamura and M. Hirahara through DARTS at Institute of
       Space and Astronautical Science, JAXA in Japan.
@@ -53,6 +58,10 @@ isa_l2:
     counts:
       meta:
         CATDESC: Ion counts per energy step and channel
+        Acknowledgement: *isa_acknowledgement
+    flux:
+      meta:
+        CATDESC: Ion differential flux per energy step and channel, from the calibration in each file header
         Acknowledgement: *isa_acknowledgement
     total:
       meta:
@@ -64,3 +73,57 @@ isa_l2:
         DISPLAY_TYPE: spectrogram
         CATDESC: Ion 'gomi' counts per energy step, as the file names them
         Acknowledgement: *isa_acknowledgement
+orbit:
+  inventory_path: darts/REIMEI
+  codec: reimei/orbit
+  split_rule: random
+  split_frequency: monthly
+  url_pattern: https://data.darts.isas.jaxa.jp/pub/reimei/Level-2/{Y}/{M:02d}/RE_orbit_\d+\.L2
+  fname_regex: RE_orbit_(?P<start>\d{12})\.L2
+  date_format: '%Y%m%d%H%M'
+  meta:
+    Mission_group: REIMEI
+    Descriptor: Orbit
+    Data_type: L2>Level-2 orbit
+    Acknowledgement: &darts_acknowledgement >-
+      Reimei data were provided through DARTS at Institute of Space and Astronautical Science, JAXA in Japan.
+  variables:
+    position:
+      meta:
+        CATDESC: Satellite location in Geodetic coordinates (latitude, longitude, altitude)
+        Acknowledgement: *darts_acknowledgement
+    velocity:
+      meta:
+        CATDESC: Satellite velocity in GEI (J2000)
+        Acknowledgement: *darts_acknowledgement
+    footprint:
+      meta:
+        CATDESC: Footprint location in Geodetic coordinates (latitude, longitude, altitude)
+        Acknowledgement: *darts_acknowledgement
+    invlat:
+      meta:
+        CATDESC: AACGM latitude
+        Acknowledgement: *darts_acknowledgement
+    mlt:
+      meta:
+        CATDESC: Magnetic local time
+        Acknowledgement: *darts_acknowledgement
+gas_l2:
+  inventory_path: darts/REIMEI
+  codec: reimei/gas
+  split_rule: random
+  split_frequency: monthly
+  list_next_folder: true
+  url_pattern: https://data.darts.isas.jaxa.jp/pub/reimei/Level-2/{Y}/{M:02d}/RE_GAS_\d+\.L2
+  fname_regex: RE_GAS_(?P<start>\d{14})\.L2
+  date_format: '%Y%m%d%H%M%S'
+  meta:
+    Mission_group: REIMEI
+    Descriptor: GAS>Geomagnetic Aspect Sensor
+    Data_type: L2>Level-2 magnetic field
+    Acknowledgement: *darts_acknowledgement
+  variables:
+    magnetic_field:
+      meta:
+        CATDESC: Magnetic field in the satellite axes (those of the RE_ATT attitude files), in nT
+        Acknowledgement: *darts_acknowledgement
