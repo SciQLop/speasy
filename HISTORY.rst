@@ -2,10 +2,41 @@
 History
 =======
 
-1.10.1 (unreleased)
+1.11.0 (unreleased)
 -------------------
 
+New features:
+
+* Jupyter shows a summary card for variables, datasets, catalogs, time tables and inventory nodes, with metadata and
+  long lists in collapsible sections (#8). Time series get a small line preview, spectrograms a small heatmap.
+  Displaying an inventory node never triggers a lazy HAPI load.
+* ``spz.config``, a section such as ``spz.config.amda``, and a single entry display as tables in Jupyter: value,
+  where it comes from, environment variable and description.
+* 3DView: rotation matrices between frames, one product per source frame under ``Transforms/<frame>``, the target
+  frame given by ``coordinate_frame``, as for trajectories:
+  ``spz.get_data("cdpp3dview/Transforms/GSE", start, stop, coordinate_frame="GSM")``. The result has shape
+  ``(n, 3, 3)``, with ``COORDINATE_SYSTEM`` the source frame and ``TARGET_SYSTEM`` the target one
+  (``v_target = M @ v_source``, the Cluster CAA convention). Trajectories carry ``COORDINATE_SYSTEM`` too.
+* A host that doesn't answer (connection refused, unknown name, timeout) is skipped for 5 minutes: requests to it
+  raise ``HostDown``, a ``ConnectionError``, at once, instead of each waiting for its own timeout and retries. A
+  down server no longer slows every call that touches it, start-up included. The first request after the delay
+  tries again. ``core.host_down_retry_delay`` sets the delay, in seconds. HTTP error statuses don't count.
+* REIMEI: ESA and ISA ``flux`` in cm^-2 s^-1 sr^-1 eV^-1, computed from each file header's calibration (NaN for the
+  channels without G-factor and the ramping steps). Two new archive datasets from the same DARTS Level-2 folder:
+  ``orbit`` (position, velocity, footprint, invariant latitude, MLT) and ``gas_l2`` (magnetic field in nT, in the
+  satellite axes).
+
 Bug fixes:
+
+* Printing ``spz.config`` or its AMDA section showed the AMDA password in clear, so it ended up in saved notebook
+  outputs. Every display now masks it.
+* Generic archive: a random-split dataset whose file names hold only a start time lost the data between the start
+  of each period and its first file, which sits in the previous period's folder. That folder is now listed too.
+  A missing local folder lists as empty, like a remote 404.
+* 3DView: the stop time is left out of each answer, as the cache already did: a cached request gave one point less
+  than the same request with ``disable_cache``.
+* ISTP: a variable with more than two dimensions and a grid of labels (one per matrix element) failed to load.
+  Only a flat list of labels becomes column names now.
 
 * A cache lookup right after a fetch lock expired (a lock left by a process that was killed) crashed with
   ``'NoneType' object has no attribute 'is_expired'``: for about a second the cache backend reports the expired entry
