@@ -1,5 +1,5 @@
 import json
-from typing import Optional, Union
+from typing import Callable, Optional, Union
 
 import numpy as np
 
@@ -41,6 +41,15 @@ class SpeasyIndex:
 
     def spz_type(self):
         return self.__spz_type__
+
+    def _spz_class(self) -> type:
+        """The index class to build a similar node with: a node read from the native store is of a subclass of it."""
+        return type(self)
+
+    def _spz_replace_content(self, staging: 'SpeasyIndex', publish: Callable[['SpeasyIndex'], None]) -> None:
+        """Takes ``staging``'s content at once. ``publish`` gets the node holding the children to be, just before."""
+        publish(staging)
+        self.__dict__ = staging.__dict__
 
     def __repr__(self):
         return f'<SpeasyIndex: {self.spz_name()}>'

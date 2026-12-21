@@ -11,6 +11,7 @@ import appdirs
 from ..core.algorithms import fix_name
 from ..core.dataprovider import register_provider
 from ..core.inventory import ProviderInventory
+from ..core.inventory.backend import is_native
 from ..core.inventory.indexes import ParameterIndex, SpeasyIndex, make_inventory_node
 from ..core.plugins import load_plugin_files
 from ..inventories import tree, flat_inventories
@@ -150,6 +151,9 @@ def _register_locked(product_uid: str, callback: Callable, meta: Optional[dict],
                                extra_args={"callback": callback, "labels": labels},
                                force=True, **(meta or {}))
     _flat_inventory.parameters[product_uid] = node
+    if is_native():
+        from ..core.inventory.native import add_virtual_product
+        add_virtual_product(['virtual', *folders, leaf], node)
     return node
 
 

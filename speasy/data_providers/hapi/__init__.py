@@ -23,6 +23,7 @@ from speasy.core.hapi.inventory import (HapiDatasetIndex, HapiServerIndex, build
                                         iso8601_duration, load_into)
 from speasy.core.hapi.registry import blocked_reason, bundled_registry, enabled_servers, server_key
 from speasy.core.inventory import ProviderInventory
+from speasy.core.inventory.backend import is_native
 from speasy.core.inventory.indexes import DatasetIndex, ParameterIndex, SpeasyIndex
 from speasy.core.proxy import PROXY_ALLOWED_KWARGS, GetProduct, Proxyfiable
 from speasy.products.variable import SpeasyVariable, merge
@@ -94,6 +95,9 @@ class HapiWebservice(DataProvider):
         half-cleared flat inventory."""
         served = self._inventory(provider_name=self.provider_name, min_proxy_version=self.min_proxy_version)
         root = self._configured_servers_of(served)
+        if is_native():
+            from speasy.core.inventory.native import mount
+            root = mount(root, self.provider_name)
         loaded = ProviderInventory()
         loaded.update(root)
         with self._flat_inventory_lock:
@@ -128,8 +132,7 @@ class HapiWebservice(DataProvider):
 
         def fill(staging):
             build_inventory(staging, server_meta, catalog, dataset_type=HapiDatasetIndex)
-            self._publish(node, staging)
-        load_into(node, fill)
+        load_into(node, fill, publish=lambda content: self._publish(node, content))
 
     def _load_dataset(self, node: HapiDatasetIndex) -> None:
         key, dataset_id = node.spz_uid().split('/', 1)
@@ -137,8 +140,7 @@ class HapiWebservice(DataProvider):
 
         def fill(staging):
             fill_dataset(staging, info)
-            self._publish(node, staging)
-        load_into(node, fill)
+        load_into(node, fill, publish=lambda content: self._publish(node, content))
 
     @staticmethod
     def _about(client: HapiClient) -> dict:
@@ -151,12 +153,12 @@ class HapiWebservice(DataProvider):
             log.warning(f"Ignoring the /about of {client.base_url}: {e!r}")
             return {}
 
-    def _publish(self, node: SpeasyIndex, staging: SpeasyIndex) -> None:
-        """Registers ``staging``'s children before ``load_into`` marks ``node`` loaded, so whoever sees it loaded
+    def _publish(self, node: SpeasyIndex, content: SpeasyIndex) -> None:
+        """Registers ``content``'s children before ``load_into`` marks ``node`` loaded, so whoever sees it loaded
         finds its products. Nodes of a tree replaced by update_inventory() aren't registered: they still browse, but
         get_data only goes through the current tree."""
         loaded = ProviderInventory()
-        loaded.update(staging)
+        loaded.update(content)
         with self._flat_inventory_lock:
             if self._is_current(node):
                 self._register(loaded)

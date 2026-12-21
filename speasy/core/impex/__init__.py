@@ -637,8 +637,7 @@ class ImpexProvider(DataProvider):
         return ImpexProductType.UNKNOWN
 
     def to_index(self, product_id: str or SpeasyIndex) -> AnyProductIndex:
-        if type(product_id) in (
-            DatasetIndex, ParameterIndex, TemplatedParameterIndex, ComponentIndex, TimetableIndex, CatalogIndex):
+        if isinstance(product_id, (DatasetIndex, ParameterIndex, ComponentIndex, TimetableIndex, CatalogIndex)):
             return product_id
         elif type(product_id) is str:
             if p := flat_inventories.__dict__[self.provider_name].datasets.get(product_id):
@@ -662,7 +661,7 @@ class ImpexProvider(DataProvider):
         product = self.to_index(product_id)
         if isinstance(product, DatasetIndex):
             return product_id
-        elif type(product) in (ParameterIndex, ComponentIndex, TemplatedParameterIndex):
+        elif isinstance(product, (ParameterIndex, ComponentIndex)):
             return product.dataset
         return None
 

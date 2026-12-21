@@ -27,6 +27,15 @@ Bug fixes:
   empty or partial inventory: they wait until it has started. Refreshing an inventory no longer empties it meanwhile, and
   two refreshes can't run at the same time.
 
+Unreleased
+----------
+
+New features:
+
+* The inventory can be held by a native store instead of Python objects (#433). It is off by default: set
+  ``inventories.backend`` (or ``SPEASY_INVENTORIES_BACKEND``) to ``native``, with ``speasy-inventory-store`` 0.2 or
+  later installed. Inventory nodes behave the same, writes included, and virtual products are in the store too.
+
 1.11.0 (2026-12-21)
 -------------------
 

@@ -40,6 +40,13 @@ def _parse_bool(value: str) -> bool:
         raise ValueError(f"expected true or false, got {value!r}") from None
 
 
+def _inventory_backend(value: str) -> str:
+    backend = value.strip().lower()
+    if backend not in ('python', 'native'):
+        raise ValueError(f"expected python or native, got {value!r}")
+    return backend
+
+
 def _load_dict_from_repr(value: str):
     if value:
         d = ast.literal_eval(value)
@@ -400,5 +407,11 @@ inventories = ConfigSection("INVENTORIES",
                             cache_retention_days={
                                 "default": 2,
                                 "description": "Maximum times in days speasy will keep inventories in cache before fetching newer version.",
-                                "type_ctor": int}
+                                "type_ctor": int},
+                            backend={
+                                "default": "python",
+                                "description": """What holds the inventory in memory, 'python' or 'native'.
+'native' needs the speasy-inventory-store package: it takes less memory, and C or C++ programs can read the inventory.
+Read once, when Speasy starts.""",
+                                "type_ctor": _inventory_backend}
                             )

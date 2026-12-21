@@ -113,14 +113,16 @@ def _lock_for(node: SpeasyIndex) -> Lock:
         return _load_locks.setdefault(_node_key(node), Lock())
 
 
-def load_into(node: SpeasyIndex, fill: Callable[[SpeasyIndex], None]) -> None:
+def load_into(node: SpeasyIndex, fill: Callable[[SpeasyIndex], None],
+              publish: Callable[[SpeasyIndex], None] = lambda content: None) -> None:
     """Builds ``node``'s content on a copy, then swaps its ``__dict__`` at once: a reader iterating the old dict never
-    sees it change size, and a failed ``fill`` leaves ``node`` untouched."""
+    sees it change size, and a failed ``fill`` leaves ``node`` untouched. ``publish`` gets a node with the final
+    children before ``node`` shows them."""
     meta = {k: v for k, v in node.__dict__.items() if not k.startswith('__spz_')}
-    staging = type(node)(name=node.spz_name(), provider=node.spz_provider(), uid=node.spz_uid(),
-                         meta={**meta, _LOADED: True})
+    staging = node._spz_class()(name=node.spz_name(), provider=node.spz_provider(), uid=node.spz_uid(),
+                                meta={**meta, _LOADED: True})
     fill(staging)
-    node.__dict__ = staging.__dict__
+    node._spz_replace_content(staging, publish)
 
 
 def build_inventory(root: SpeasyIndex, server_meta: Mapping, catalog: Iterable[Mapping],
