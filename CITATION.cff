@@ -19,7 +19,7 @@ authors:
   given-names: "Nicolas"
   orcid: "https://orcid.org/0000-0001-8017-5676"
 title: "Speasy"
-version: 1.10.0
+version: 1.11.0
 doi: 10.5281/zenodo.24570208
-date-released: 2026-11-26
+date-released: 2026-12-21
 url: "https://github.com/SciQLop/speasy"
