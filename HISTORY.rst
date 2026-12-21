@@ -37,7 +37,6 @@ Bug fixes:
   than the same request with ``disable_cache``.
 * ISTP: a variable with more than two dimensions and a grid of labels (one per matrix element) failed to load.
   Only a flat list of labels becomes column names now.
-
 * A cache lookup right after a fetch lock expired (a lock left by a process that was killed) crashed with
   ``'NoneType' object has no attribute 'is_expired'``: for about a second the cache backend reports the expired entry
   as missing but refuses to replace it. The dead entry is now deleted and the lock taken.
