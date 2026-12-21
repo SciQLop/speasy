@@ -8,6 +8,7 @@ from speasy.core.exceptions import UnknownDataset, UnknownParameter, UnknownProv
 from speasy.core.datetime_range import DateTimeRange
 from speasy.core.time import check_time_order
 from speasy.core.inventory import ProviderInventory
+from speasy.core.inventory.backend import is_native
 from speasy.core.inventory.indexes import (DatasetIndex, ParameterIndex,
                                            SpeasyIndex, inventory_has_changed)
 from speasy.core.proxy import GetInventory, Proxyfiable, MINIMUM_REQUIRED_PROXY_VERSION
@@ -203,13 +204,25 @@ class DataProvider:
                                             disable_proxy=self._inventory_disable_proxy,
                                             min_proxy_version=self.min_proxy_version)
             current = tree.__dict__.get(self.provider_name, SpeasyIndex("", "", ""))
-            changed = inventory_has_changed(current, new_inventory)
-            inventory = self.patch_inventory(new_inventory if changed else current)
-            self._update_private_inventory(inventory)
+            inventory = self._mounted(new_inventory, current) if is_native() else self._kept(new_inventory, current)
             self.flat_inventory.replace_by(inventory)
             tree.__dict__[self.provider_name] = inventory
-            if changed:
+            if inventory is not current:
                 current.clear()
+
+    def _finished(self, inventory: SpeasyIndex) -> SpeasyIndex:
+        inventory = self.patch_inventory(inventory)
+        self._update_private_inventory(inventory)
+        return inventory
+
+    def _kept(self, new_inventory: SpeasyIndex, current: SpeasyIndex) -> SpeasyIndex:
+        return self._finished(new_inventory if inventory_has_changed(current, new_inventory) else current)
+
+    def _mounted(self, new_inventory: SpeasyIndex, current: SpeasyIndex) -> SpeasyIndex:
+        """The store takes finished trees only: patches and private products come first."""
+        from speasy.core.inventory.native import mount
+        new_inventory = self._finished(new_inventory)
+        return mount(new_inventory, self.provider_name) if inventory_has_changed(current, new_inventory) else current
 
     def _to_dataset_index(self, index_or_str) -> DatasetIndex:
         if type(index_or_str) is str:

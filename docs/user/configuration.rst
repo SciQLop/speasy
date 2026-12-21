@@ -342,6 +342,11 @@ Inventories section
    * - ``cache_retention_days`` / ``SPEASY_INVENTORIES_CACHE_RETENTION_DAYS``
      - ``2``
      - Maximum age, in days, Speasy keeps a provider's inventory cached before re-fetching it.
+   * - ``backend`` / ``SPEASY_INVENTORIES_BACKEND``
+     - ``python``
+     - What holds the inventory in memory: ``python`` objects, or the ``native`` store of the
+       ``speasy-inventory-store`` package, which C and C++ programs can read. Read once, when Speasy
+       starts. Without the package, Speasy warns and uses ``python``.
 
 .. _http_forward_proxy:
 
