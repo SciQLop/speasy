@@ -2,6 +2,15 @@
 History
 =======
 
+1.11.1 (unreleased)
+-------------------
+
+Bug fixes:
+
+* Reading cached data no longer takes the cache's write lock, which all processes share. One slow reader, e.g. on a
+  saturated disk, could block every other process until their requests failed with "database is locked". Only the
+  fragments to download are now locked, in one short transaction.
+
 1.11.0 (2026-12-21)
 -------------------
 
