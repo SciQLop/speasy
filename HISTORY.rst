@@ -10,6 +10,19 @@ Bug fixes:
 * Reading cached data no longer takes the cache's write lock, which all processes share. One slow reader, e.g. on a
   saturated disk, could block every other process until their requests failed with "database is locked". Only the
   fragments to download are now locked, in one short transaction.
+* A failed or interrupted (Ctrl-C) request releases all its cache locks. Before, those of the other pieces it had to
+  download stayed, and other requests for the same data waited up to 10 minutes.
+* A request so slow that another one took over no longer deletes or replaces the other one's lock or data.
+* Two processes can't get the same cache lock any more: when the previous one was released at the wrong moment, or when
+  they ran in different containers with the same thread id. The data was then downloaded twice.
+* An interrupted CDAWeb inventory build is done again at the next start. Before, the old inventory stayed until CDAWeb
+  published a new one.
+* Several processes building the CDAWeb inventory at the same time no longer delete each other's files, which could
+  save an inventory with missing products for all of them. One downloads and builds, the others wait and load the
+  result. The first build after the update downloads the CDAWeb master files again (about 560 MB). It doesn't
+  concern inventories loaded from the proxy.
+* Going back to a Speasy version older than 1.8 and forward again no longer breaks ``import speasy``.
+* A remote file cached in text mode can be opened in binary mode, and the other way round.
 
 1.11.0 (2026-12-21)
 -------------------

@@ -69,17 +69,15 @@ def _last_modified(url) -> str:
     return http.head(url).headers.get('last-modified', str(datetime.now()))
 
 
-def _as_file_content(data: bytes, mode: str) -> bytes | str:
-    return data if 'b' in mode else data.decode()
-
-
 def _make_file(url: str, content: bytes | str, mode: str) -> AnyFile:
-    return AnyFile(url, io.BytesIO(content) if 'b' in mode else io.StringIO(content))
+    # Up to 1.11.0, files opened in text mode were cached as str.
+    data = content.encode() if isinstance(content, str) else content
+    return AnyFile(url, io.BytesIO(data) if 'b' in mode else io.StringIO(data.decode()))
 
 
 def _remote_open(url, timeout: int = http.DEFAULT_TIMEOUT, headers: dict = None, mode='rb'):
     data, _ = _download(url, timeout, headers)
-    return _make_file(url, _as_file_content(data, mode), mode)
+    return _make_file(url, data, mode)
 
 
 def _is_outdated(entry: CacheItem, url: str) -> bool:
@@ -89,10 +87,9 @@ def _is_outdated(entry: CacheItem, url: str) -> bool:
         log.warning(f"Could not check if remote file {url} is outdated: {e}")
         return False
 
-def _fetch_remote_cache_item(url, timeout: int, headers: dict, mode: str,
-                             max_age: timedelta | None) -> CacheItem:
+def _fetch_remote_cache_item(url, timeout: int, headers: dict, max_age: timedelta | None) -> CacheItem:
     data, last_modified = _download(url, timeout, headers)
-    return CacheItem(data=_as_file_content(data, mode), version=last_modified, lifetime=max_age)
+    return CacheItem(data=data, version=last_modified, lifetime=max_age)
 
 
 def _cached_get_remote_file(url, timeout: int = http.DEFAULT_TIMEOUT, headers: dict = None, mode='rb',
@@ -109,7 +106,7 @@ def _cached_get_remote_file(url, timeout: int = http.DEFAULT_TIMEOUT, headers: d
 
         if not isinstance(entry, CacheItem) or (
                 not (prefer_cache or entry_within_ttl) and _is_outdated(entry, url)):
-            entry = _fetch_remote_cache_item(url, timeout, headers, mode, max_age)
+            entry = _fetch_remote_cache_item(url, timeout, headers, max_age)
             add_item(key=url, item=entry)
         elif max_age is not None and not entry_within_ttl:
             entry.lifetime = max_age

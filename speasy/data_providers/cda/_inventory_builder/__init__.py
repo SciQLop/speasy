@@ -1,5 +1,8 @@
 import os
+import re
+import shutil
 import tarfile
+import time
 from glob import glob
 from tempfile import TemporaryDirectory
 
@@ -7,69 +10,92 @@ from speasy.core import http, any_files
 from ._cdf_masters_parser import update_tree
 from ._xml_catalogs_parser import load_xml_catalog
 from ....config import cdaweb as cda_cfg
+from ....core.cache import request_locker
 from ....core.index import index
 from ....core.inventory.indexes import SpeasyIndex, to_dict, from_dict
 
 _MASTERS_CDF_PATH = f"{cda_cfg.inventory_data_path()}/masters_cdf/"
-_XML_CATALOG_PATH = f"{cda_cfg.inventory_data_path()}/all.xml"
+
+_DOWNLOADING = "downloading-"
 
 _CDAWEB_INVENTORY_ = "cdaweb-inventory"
-_CDAWEB_INVENTORY_TREE_ = "tree_v2"
-_CDAWEB_INVENTORY_LAST_MODIFIED_MASTERS_ = "masters-last-modified"
-_CDAWEB_INVENTORY_LAST_MODIFIED_XML_ = "last_modified_xml"
+# The tree and the versions of the files it was built from, in one entry so that they always match.
+_CDAWEB_INVENTORY_BUILD_ = "build_v3"
+_KEYS_UP_TO_1_11_0 = ("tree_v2", "masters-last-modified", "last_modified_xml")
+
+# Downloading the masters (over 500 MB) and parsing them takes minutes.
+_BUILD_TIMEOUT = 600
+_MASTERS_MIN_AGE = 24 * 3600
 
 
-def _ensure_path_exists(path: str):
-    dirname = os.path.dirname(path)
-    os.makedirs(dirname, exist_ok=True)
+def _masters_folder(version: str) -> str:
+    """Where the masters of one version are. Never modified once it exists, so that another process, or a build that
+    outlived its lock, can read it safely."""
+    return os.path.join(_MASTERS_CDF_PATH, re.sub(r"[^A-Za-z0-9]+", "_", version))
 
 
-def _clean_master_cdf_folder():
-    _ensure_path_exists(_MASTERS_CDF_PATH)
-    cdf_files = glob(f"{_MASTERS_CDF_PATH}/*.cdf")
-    for cdf_file in cdf_files:
-        os.remove(cdf_file)
-
-
-def _download_and_extract_master_cdf(masters_url: str):
-    with TemporaryDirectory() as tmp_path:
+def _download_masters(masters_url: str, version: str) -> str:
+    folder = _masters_folder(version)
+    if os.path.isdir(folder):
+        return folder
+    os.makedirs(_MASTERS_CDF_PATH, exist_ok=True)
+    with TemporaryDirectory(dir=_MASTERS_CDF_PATH, prefix=_DOWNLOADING) as tmp_path:
         with open(f"{tmp_path}/masters.tar", 'wb') as master_archive:
             master_archive.write(any_files.any_loc_open(masters_url).read())
-        tar = tarfile.open(f"{tmp_path}/masters.tar")
-        tar.extractall(_MASTERS_CDF_PATH)
-        tar.close()
+        with tarfile.open(f"{tmp_path}/masters.tar") as tar:
+            tar.extractall(f"{tmp_path}/masters")
+        os.utime(f"{tmp_path}/masters")  # extracting may have set the archive's date
+        try:
+            os.rename(f"{tmp_path}/masters", folder)
+        except OSError:
+            if not os.path.isdir(folder):  # else another process was faster
+                raise
+    return folder
 
 
-def update_master_cdf(masters_url: str = "https://spdf.gsfc.nasa.gov/pub/software/cdawlib/0MASTERS/master.tar"):
-    last_modified = http.head(masters_url).headers['last-modified']
-    if index.get(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_LAST_MODIFIED_MASTERS_, "") != last_modified:
-        _clean_master_cdf_folder()
-        _download_and_extract_master_cdf(masters_url)
-        index.set(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_LAST_MODIFIED_MASTERS_, last_modified)
-        return True
-    return False
+def _delete_old_masters(current_folder: str):
+    """Recent ones are kept: a build that outlived its lock may still read them."""
+    for path in glob(os.path.join(_MASTERS_CDF_PATH, "*")):
+        if os.path.isdir(path) and path != current_folder and time.time() - os.path.getmtime(path) > _MASTERS_MIN_AGE:
+            shutil.rmtree(path, ignore_errors=True)
 
 
-def update_xml_catalog(xml_catalog_url: str = "https://spdf.gsfc.nasa.gov/pub/catalogs/all.xml"):
-    last_modified = http.head(xml_catalog_url).headers['last-modified']
-    if index.get(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_LAST_MODIFIED_XML_, "") != last_modified:
-        _ensure_path_exists(_XML_CATALOG_PATH)
-        with open(_XML_CATALOG_PATH, 'w') as f:
+def _delete_files_up_to_1_11_0():
+    """The masters used to be directly in the folder. The matching index entries go first: an older Speasy would
+    otherwise take the masters for up to date, and build an inventory without them."""
+    masters = glob(os.path.join(_MASTERS_CDF_PATH, "*.cdf"))
+    if masters:
+        for key in _KEYS_UP_TO_1_11_0:
+            index.pop(_CDAWEB_INVENTORY_, key)
+        for path in masters:
+            os.remove(path)
+
+
+def _last_modified(url: str) -> str:
+    return http.head(url).headers['last-modified']
+
+
+def _build_tree(root: SpeasyIndex, xml_catalog_url: str, masters_folder: str) -> SpeasyIndex:
+    with TemporaryDirectory() as tmp_path:
+        with open(f"{tmp_path}/all.xml", 'w') as f:
             f.write(http.get(xml_catalog_url).text)
-            index.set(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_LAST_MODIFIED_XML_, last_modified)
-            return True
-    return False
+        root = load_xml_catalog(xml_file_path=f"{tmp_path}/all.xml", root=root)
+    update_tree(root=root, master_cdf_dir=masters_folder)
+    return root
 
 
 def build_inventory(root: SpeasyIndex = None, xml_catalog_url: str = "https://spdf.gsfc.nasa.gov/pub/catalogs/all.xml",
                     masters_url: str = "https://spdf.gsfc.nasa.gov/pub/software/cdawlib/0MASTERS/master.tar"):
-    needs_rebuild = update_xml_catalog(xml_catalog_url)
-    needs_rebuild |= update_master_cdf(masters_url)
-    if needs_rebuild or not index.contains(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_TREE_):
-        root = load_xml_catalog(xml_file_path=_XML_CATALOG_PATH, root=root)
-        update_tree(root=root, master_cdf_dir=_MASTERS_CDF_PATH)
-        index.set(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_TREE_, to_dict(root, version=2))
-    else:
-        t = from_dict(index.get(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_TREE_), version=2)
-        root.__dict__ = t.__dict__
-    return root
+    # One process builds, the others wait and load what it built.
+    with request_locker("cdaweb-inventory-build", timeout=_BUILD_TIMEOUT):
+        versions = {"xml": _last_modified(xml_catalog_url), "masters": _last_modified(masters_url)}
+        saved = index.get(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_BUILD_)
+        if saved is not None and saved["versions"] == versions:
+            root.__dict__ = from_dict(saved["tree"], version=2).__dict__
+            return root
+        masters_folder = _download_masters(masters_url, versions["masters"])
+        root = _build_tree(root, xml_catalog_url, masters_folder)
+        index.set(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_BUILD_, {"versions": versions, "tree": to_dict(root, version=2)})
+        _delete_old_masters(masters_folder)
+        _delete_files_up_to_1_11_0()
+        return root

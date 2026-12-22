@@ -5,13 +5,16 @@
 import os
 import re
 import unittest
+import uuid
 from datetime import datetime, timedelta
 
 from ddt import ddt, data, unpack
 
+from speasy.core import any_files
 from speasy.core.any_files import any_loc_open, list_files
-from speasy.core.cache import add_item, drop_item, get_item
+from speasy.core.cache import CacheItem, add_item, drop_item, get_item
 from multiprocessing import get_context
+from unittest import mock
 from unittest.mock import patch, MagicMock
 
 _HERE_ = os.path.dirname(os.path.abspath(__file__))
@@ -246,6 +249,31 @@ class MaxAgeCaching(unittest.TestCase):
         self.assertEqual(1, urlopen.call_count)
         self.assertEqual(1, head.call_count)
         self.assertEqual(b"NEW DATA", f.read())
+
+
+class TextAndBinaryModesShareTheCache(unittest.TestCase):
+    CONTENT = "température\n".encode()
+
+    def _read_both(self, modes, url):
+        with mock.patch.object(any_files, "_download", return_value=(self.CONTENT, "v1")) as download, \
+                mock.patch.object(any_files, "_last_modified", return_value="v1"):
+            contents = [any_files.any_loc_open(url, mode=mode, cache_remote_files=True).read() for mode in modes]
+        return contents, download.call_count
+
+    def test_a_file_cached_in_one_mode_can_be_read_in_the_other(self):
+        for modes in (("r", "rb"), ("rb", "r")):
+            with self.subTest(modes):
+                url = f"https://example.invalid/{uuid.uuid4()}"
+                self.addCleanup(drop_item, url)
+                contents, downloads = self._read_both(modes, url)
+                self.assertEqual(contents, [self.CONTENT if 'b' in mode else self.CONTENT.decode() for mode in modes])
+                self.assertEqual(downloads, 1)
+
+    def test_text_cached_by_an_older_version_can_be_read_as_binary(self):
+        url = f"https://example.invalid/{uuid.uuid4()}"
+        self.addCleanup(drop_item, url)
+        add_item(url, CacheItem(self.CONTENT.decode(), "v1"))
+        self.assertEqual(self._read_both(("rb", "r"), url), ([self.CONTENT, self.CONTENT.decode()], 0))
 
 
 if __name__ == '__main__':
