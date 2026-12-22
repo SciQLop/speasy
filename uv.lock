@@ -4417,6 +4417,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+native-inventory = [
+    { name = "speasy-inventory-store" },
+]
 xarray = [
     { name = "xarray", version = "2025.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "xarray", version = "2026.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -4435,6 +4438,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pyzstd" },
+    { name = "speasy-inventory-store" },
     { name = "watchdog" },
     { name = "xarray", version = "2025.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "xarray", version = "2026.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -4486,11 +4490,12 @@ requires-dist = [
     { name = "pyzstd", marker = "extra == 'zstd'" },
     { name = "requests" },
     { name = "scipy" },
+    { name = "speasy-inventory-store", marker = "extra == 'native-inventory'", specifier = ">=0.2.0" },
     { name = "tqdm" },
     { name = "urllib3", specifier = ">=1.26.0" },
     { name = "xarray", marker = "extra == 'xarray'" },
 ]
-provides-extras = ["blosc", "xarray", "zstd"]
+provides-extras = ["blosc", "native-inventory", "xarray", "zstd"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -4501,6 +4506,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pyzstd" },
+    { name = "speasy-inventory-store", specifier = ">=0.2.0" },
     { name = "watchdog" },
     { name = "xarray" },
 ]
@@ -4522,6 +4528,18 @@ docs = [
 wasm = [
     { name = "pyodide-py", marker = "python_full_version >= '3.14'", specifier = "==314.0.7" },
     { name = "pytest-pyodide", marker = "python_full_version >= '3.14'" },
+]
+
+[[package]]
+name = "speasy-inventory-store"
+version = "0.2.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4c/88/345da753d15bd8736d16d3e3c53acf438f3d0c0adb083e4dc5933c95a1c6/speasy_inventory_store-0.2.0.tar.gz", hash = "sha256:1bb28acf5e733bd6775b2ca80b2694c906112df921df9c607b14f7c0a4799150", size = 2033305, upload-time = "2026-12-22T21:34:14.965Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1e/7f/b6cea96c671b3cd36e5ed52f026c88b2a9ad3387a0a065da8ccba477f15a/speasy_inventory_store-0.2.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:073467a25a45855abddc66dfa80f03b30497a91993d43a232dfb82fe858b9c5e", size = 1149942, upload-time = "2026-12-22T21:34:09.829Z" },
+    { url = "https://files.pythonhosted.org/packages/be/39/7d85300d96c90882fad6a4d77a9e5e6051928fd3bc9db8e932fd6bf982dd/speasy_inventory_store-0.2.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:dcceb0b2a28c839c8ffcade1e29024919e637d85ad601b1d61de2b58e758b5b1", size = 624907, upload-time = "2026-12-22T21:34:11.223Z" },
+    { url = "https://files.pythonhosted.org/packages/62/46/52de48886f21f976b17ae7458373958b53558bf8af2e1e1e3f53647a3ae5/speasy_inventory_store-0.2.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a01a1747bb9f164769a431108a71c55a7a0aec2aa136a187b2af57c0f347106c", size = 630816, upload-time = "2026-12-22T21:34:12.44Z" },
+    { url = "https://files.pythonhosted.org/packages/d8/01/a9319809502a150b2a0fa8a9d0f87c858a2a5f1fab163d6bcf45a9d82017/speasy_inventory_store-0.2.0-cp310-abi3-win_amd64.whl", hash = "sha256:1fc1efc94ade47f0c013f91af5ff32e2a14586331bc972c7af68adf2bdcc537b", size = 501045, upload-time = "2026-12-22T21:34:13.664Z" },
 ]
 
 [[package]]

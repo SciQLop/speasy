@@ -22,7 +22,7 @@ class SpeasyIndex:
         self.__spz_type__ = self.__class__.__name__
 
     def __eq__(self, other):
-        return self.__dict__ == other.__dict__
+        return self is other or self.__dict__ == other.__dict__
 
     def clear(self):
         keys = list(self.__dict__.keys())

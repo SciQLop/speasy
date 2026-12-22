@@ -346,7 +346,8 @@ Inventories section
      - ``python``
      - What holds the inventory in memory: ``python`` objects, or the ``native`` store of the
        ``speasy-inventory-store`` package, which C and C++ programs can read. Read once, when Speasy
-       starts. Without the package, Speasy warns and uses ``python``.
+       starts. ``native`` needs ``pip install "speasy[native-inventory]"``: without the package, Speasy warns
+       and uses ``python``.
 
 .. _http_forward_proxy:
 

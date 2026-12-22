@@ -70,6 +70,20 @@ def test_equals_the_python_tree(tree):
     assert to_dict(tree, version=2) == to_dict(build_tree(), version=2)
 
 
+def test_a_node_equals_itself_whatever_its_metadata(tree):
+    make_inventory_node(tree, ParameterIndex, "with_nan", "p", "with_nan", FILLVAL=[float("nan")])
+    mounted = native.mount(tree, "with_nan") if native.is_view(tree) else tree
+    assert mounted == mounted and mounted.with_nan == mounted.with_nan
+
+
+def test_keeps_the_order_of_metadata_and_children(tree):
+    def order(node):
+        items = [(k, isinstance(v, SpeasyIndex)) for k, v in node.__dict__.items() if not k.startswith("__spz_")]
+        return [k for k, child in items if child], [k for k, child in items if not child]
+
+    assert order(tree.MMS.ds.b) == order(build_tree().MMS.ds.b) and order(tree) == order(build_tree())
+
+
 def test_set_and_delete_attributes(tree):
     b = tree.MMS.ds.b
     b.units = "T"

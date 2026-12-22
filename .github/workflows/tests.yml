@@ -13,7 +13,9 @@ concurrency:
 
 jobs:
   build:
+    name: build (${{ matrix.python-version }}, ${{ matrix.os }}${{ matrix.inventory-backend == 'native' && ', native inventory' || '' }})
     env:
+      SPEASY_INVENTORIES_BACKEND: ${{ matrix.inventory-backend }}
       SPEASY_AMDA_USERNAME: ${{ secrets.SPEASY_AMDA_USERNAME }}
       SPEASY_AMDA_PASSWORD: ${{ secrets.SPEASY_AMDA_PASSWORD }}
       SPEASY_CORE_DISABLED_PROVIDERS: "cdpp3dview"
@@ -28,6 +30,11 @@ jobs:
       matrix:
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
         os: [macos-latest, windows-latest, ubuntu-latest]
+        inventory-backend: [python]
+        include:
+          - python-version: '3.14'
+            os: ubuntu-latest
+            inventory-backend: native
 
     steps:
     - uses: actions/checkout@v7
