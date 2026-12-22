@@ -46,6 +46,11 @@ Bug fixes:
 * Threads using a provider (e.g. ``spz.cda``) for the first time at the same moment no longer get ``None``, nor an
   empty or partial inventory: they wait until it has started. Refreshing an inventory no longer empties it meanwhile, and
   two refreshes can't run at the same time.
+* Several processes can start on the same cache folder at the same time. One of them could delete a healthy cache that
+  the others were using, or empty a new one they had just written to; on Windows it could fail with an access error.
+  Speasy no longer deletes a cache it can't open: it runs without it, and a warning says how to fix it.
+* pysciqlop-cache 0.5.0 or later: it fixes data loss, deadlocks and long waits when several processes share the cache,
+  and a damaged cache starts again empty without disturbing the processes that use it.
 
 1.11.0 (2026-12-21)
 -------------------
