@@ -15,6 +15,7 @@ from ddt import data, ddt
 from numcodecs import Blosc
 from packaging.version import Version
 
+from speasy.core.inventory.backend import cache_name
 from speasy.core import epoch_to_datetime64
 from speasy.core.dataprovider import DataProvider
 from speasy.core.inventory.indexes import SpeasyIndex
@@ -66,9 +67,9 @@ class GetInventoryCacheDesync(unittest.TestCase):
         from speasy.core.proxy import GetInventory
 
         def fake_index_get(module, key, default=None):
-            if module == "proxy_inventories":
+            if module == cache_name("proxy_inventories"):
                 return None  # dropped: failed to load after migration
-            if module == "proxy_inventories_save_date":
+            if module == cache_name("proxy_inventories_save_date"):
                 return datetime.now(tz=timezone.utc)  # still fresh
             return default
 
@@ -95,9 +96,9 @@ class GetInventoryConditionalRequest(unittest.TestCase):
         saved_inventory.build_date = "2026-01-01T00:00:00+00:00"
 
         def fake_index_get(module, key, default=None):
-            if module == "proxy_inventories":
+            if module == cache_name("proxy_inventories"):
                 return saved_inventory
-            if module == "proxy_inventories_save_date":
+            if module == cache_name("proxy_inventories_save_date"):
                 return datetime(2000, 1, 1, tzinfo=timezone.utc)  # stale, must revalidate
             return default
 
@@ -202,10 +203,8 @@ class ProxyBloscResponses(unittest.TestCase):
         body = pickle.dumps(inventory.__dict__ | {"__spz_type__": "SpeasyIndex"})
         with patch("speasy.core.proxy.index.get", side_effect=lambda module, key, default=None: default), \
                 patch("speasy.core.proxy.index.set"), \
-                patch("speasy.core.proxy.inventory_from_dict", side_effect=lambda d, version: d) as from_dict, \
                 patch("speasy.core.proxy.http.get", return_value=_response(body, "application/python-pickle")):
-            GetInventory.get("mockprovider")
-        self.assertEqual(from_dict.call_args.args[0], pickle.loads(body))
+            self.assertEqual(GetInventory.get("mockprovider"), inventory)
 
 
 class ProxyFallbackReporting(unittest.TestCase):

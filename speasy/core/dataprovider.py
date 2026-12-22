@@ -8,7 +8,7 @@ from speasy.core.exceptions import UnknownDataset, UnknownParameter, UnknownProv
 from speasy.core.datetime_range import DateTimeRange
 from speasy.core.time import check_time_order
 from speasy.core.inventory import ProviderInventory
-from speasy.core.inventory.backend import is_native
+from speasy.core.inventory.backend import growing, is_native
 from speasy.core.inventory.indexes import (DatasetIndex, ParameterIndex,
                                            SpeasyIndex, inventory_has_changed)
 from speasy.core.proxy import GetInventory, Proxyfiable, MINIMUM_REQUIRED_PROXY_VERSION
@@ -183,8 +183,9 @@ class DataProvider:
 
     @Proxyfiable(request=GetInventory, arg_builder=_get_inventory_args)
     def _inventory(self, provider_name) -> SpeasyIndex:
-        return self.build_inventory(SpeasyIndex(provider=provider_name, name=provider_name, uid=provider_name,
-                                                meta={'build_date': datetime.now(tz=timezone.utc).isoformat()}))
+        root = SpeasyIndex(provider=provider_name, name=provider_name, uid=provider_name,
+                           meta={'build_date': datetime.now(tz=timezone.utc).isoformat()})
+        return self.build_inventory(growing(root))
 
     def build_private_inventory(self, root: SpeasyIndex) -> SpeasyIndex:
         """Override this method to add private inventory items that are not fetched from the public inventory source."""
@@ -211,7 +212,7 @@ class DataProvider:
                 current.clear()
 
     def _finished(self, inventory: SpeasyIndex) -> SpeasyIndex:
-        inventory = self.patch_inventory(inventory)
+        inventory = growing(self.patch_inventory(inventory))
         self._update_private_inventory(inventory)
         return inventory
 
@@ -219,10 +220,12 @@ class DataProvider:
         return self._finished(new_inventory if inventory_has_changed(current, new_inventory) else current)
 
     def _mounted(self, new_inventory: SpeasyIndex, current: SpeasyIndex) -> SpeasyIndex:
-        """The store takes finished trees only: patches and private products come first."""
-        from speasy.core.inventory.native import mount
-        new_inventory = self._finished(new_inventory)
-        return mount(new_inventory, self.provider_name) if inventory_has_changed(current, new_inventory) else current
+        """A mounted tree can't change: patches and private products come first."""
+        from speasy.core.inventory.native import has_changed, mount
+        new_inventory = self._finished(growing(new_inventory))
+        if self.provider_name in tree.__dict__ and not has_changed(current, new_inventory):
+            return current
+        return mount(new_inventory, self.provider_name)
 
     def _to_dataset_index(self, index_or_str) -> DatasetIndex:
         if type(index_or_str) is str:

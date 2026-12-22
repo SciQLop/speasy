@@ -12,7 +12,8 @@ from ._xml_catalogs_parser import load_xml_catalog
 from ....config import cdaweb as cda_cfg
 from ....core.cache import request_locker
 from ....core.index import index
-from ....core.inventory.indexes import SpeasyIndex, to_dict, from_dict
+from ....core.inventory.backend import from_dict
+from ....core.inventory.indexes import SpeasyIndex, to_dict
 
 _MASTERS_CDF_PATH = f"{cda_cfg.inventory_data_path()}/masters_cdf/"
 
@@ -91,8 +92,7 @@ def build_inventory(root: SpeasyIndex = None, xml_catalog_url: str = "https://sp
         versions = {"xml": _last_modified(xml_catalog_url), "masters": _last_modified(masters_url)}
         saved = index.get(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_BUILD_)
         if saved is not None and saved["versions"] == versions:
-            root.__dict__ = from_dict(saved["tree"], version=2).__dict__
-            return root
+            return from_dict(saved["tree"])
         masters_folder = _download_masters(masters_url, versions["masters"])
         root = _build_tree(root, xml_catalog_url, masters_folder)
         index.set(_CDAWEB_INVENTORY_, _CDAWEB_INVENTORY_BUILD_, {"versions": versions, "tree": to_dict(root, version=2)})
