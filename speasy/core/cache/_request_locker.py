@@ -22,6 +22,10 @@ PENDING_REQUEST_TAG = "pending_request"
 LOCK_EXPIRY_FACTOR = 2
 
 
+# Long enough for every waiter to see that the owner gave up.
+_ABANDONED_LOCK_EXPIRY = 60
+
+
 def lock_expiry(timeout: int) -> int:
     return timeout * LOCK_EXPIRY_FACTOR
 
@@ -46,6 +50,14 @@ class PendingRequest:
         self._start_time = datetime.now(tz=timezone.utc)
         self._pid = get_native_id()
         self._owner_host = _HOST
+
+    @classmethod
+    def abandoned(cls):
+        """What an owner that failed leaves: a lock that has already timed out. A waiter takes it over and does the
+        work, where a missing lock would mean that there is no data."""
+        lock = cls()
+        lock._start_time = datetime.fromtimestamp(0, tz=timezone.utc)
+        return lock
 
     @property
     def elapsed_time(self):
@@ -92,6 +104,16 @@ def release_lock(cache, key: str, replace_by=None):
                 cache.drop(key)
             else:
                 cache.set(key, replace_by)
+
+
+def abandon_lock(cache, key: str):
+    """Leaves this thread's lock to whoever waits for it, after a failure. Like release_lock, does nothing when the
+    lock is gone."""
+    if not _is_mine(cache.get(key)):
+        return
+    with cache.transact(key):
+        if _is_mine(cache.get(key)):
+            cache.set(key, PendingRequest.abandoned(), expire=_ABANDONED_LOCK_EXPIRY)
 
 
 def take_over(cache, key: str, dead: PendingRequest, timeout: int, tag: Optional[str] = None):

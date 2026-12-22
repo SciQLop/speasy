@@ -10,6 +10,8 @@ Bug fixes:
   fragments to download are now locked, in one short transaction.
 * A failed or interrupted (Ctrl-C) request releases all its cache locks. Before, those of the other pieces it had to
   download stayed, and other requests for the same data waited up to 10 minutes.
+* A request waiting for data that another one fails to download now downloads it itself. Before, it got no data, or
+  incomplete data, without any error.
 * A request so slow that another one took over no longer deletes or replaces the other one's lock or data.
 * Two processes can't get the same cache lock any more: when the previous one was released at the wrong moment, or when
   they ran in different containers with the same thread id. The data was then downloaded twice.

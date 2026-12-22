@@ -199,9 +199,7 @@ def test_extra_discard_rules_apply_to_their_cache(cache_instance, n_rows, epoch,
     for prefer_cache in (False, True):
         c.set_cache_entry(fragment, "prod", entry())
         assert (c.get_from_cache(fragment, "prod", version=None, prefer_cache=prefer_cache) is not None) is kept
-        c.set_cache_entry(fragment, "prod", entry())
-        locked_or_data = c.get_or_lock_from_cache(fragment, "prod", version=None, prefer_cache=prefer_cache)
-        assert isinstance(locked_or_data, SpeasyVariable) is kept
+        assert c.is_usable(entry(), version=None, prefer_cache=prefer_cache) is kept
 
 
 def test_other_caches_keep_old_empty_entries(cache_instance):
@@ -267,7 +265,8 @@ def test_healed_fragment_converges_after_rewrite(cache_instance):
 
     assert c.get_from_cache(fragment, "prod", version=None, prefer_cache=True) is None
 
-    assert c.get_or_lock_from_cache(fragment, "prod", version=None).is_from_current_thread
+    _, locked, _ = c.get_or_lock([fragment], "prod", load=lambda entry: None)
+    assert [item.fragment for item in locked] == [fragment]
     fresh_var = SpeasyVariable.from_dictionary(_variable_dict(12, shape_extra=(3,)))
     c.add_to_cache(fresh_var, [fragment], "prod", fragment_duration=timedelta(hours=1),
                   version=None, lifetime=None)
@@ -279,8 +278,7 @@ def test_healed_fragment_converges_after_rewrite(cache_instance):
 
 # ---------------------------------------------------------------------------
 # 7. UnversionedProviderCache.split_fragments (CDA-style provider family) --
-#    it has its own read path (not funneled through _Cacheable.get_from_cache
-#    or get_or_lock_from_cache), so it needs its own _should_discard wiring.
+#    it has its own read path (not funneled through _Cacheable.is_usable), so it needs its own _should_discard wiring.
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
