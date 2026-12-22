@@ -146,11 +146,12 @@ class DataProvider:
         self.provider_name, self.provider_alt_names = self._resolve_names(provider_name, provider_alt_names)
         self._inventory_disable_proxy = inventory_disable_proxy
         self.flat_inventory = ProviderInventory()
+        self._update_lock = Lock()
         self.min_proxy_version = min_proxy_version
-        flat_inventories.__dict__[self.provider_name] = self.flat_inventory
-        for alt_name in self.provider_alt_names:
-            flat_inventories.__dict__[alt_name] = self.flat_inventory
         self.update_inventory()
+        # Only published once filled: other threads would take an empty inventory for the real one.
+        for name in (self.provider_name, *self.provider_alt_names):
+            flat_inventories.__dict__[name] = self.flat_inventory
         PROVIDERS[self.provider_name] = self
 
     @classmethod
@@ -197,19 +198,18 @@ class DataProvider:
         return self.build_private_inventory(root)
 
     def update_inventory(self):
-        lock = Lock()
-        with lock:
+        with self._update_lock:
             new_inventory = self._inventory(provider_name=self.provider_name,
                                             disable_proxy=self._inventory_disable_proxy,
                                             min_proxy_version=self.min_proxy_version)
-            if inventory_has_changed(tree.__dict__.get(self.provider_name, SpeasyIndex("", "", "")), new_inventory):
-                if self.provider_name in tree.__dict__:
-                    tree.__dict__[self.provider_name].clear()
-                tree.__dict__[self.provider_name] = new_inventory
-            tree.__dict__[self.provider_name] = self.patch_inventory(tree.__dict__[self.provider_name])
-            self._update_private_inventory(tree.__dict__[self.provider_name])
-            self.flat_inventory.clear()
-            self.flat_inventory.update(tree.__dict__[self.provider_name])
+            current = tree.__dict__.get(self.provider_name, SpeasyIndex("", "", ""))
+            changed = inventory_has_changed(current, new_inventory)
+            inventory = self.patch_inventory(new_inventory if changed else current)
+            self._update_private_inventory(inventory)
+            self.flat_inventory.replace_by(inventory)
+            tree.__dict__[self.provider_name] = inventory
+            if changed:
+                current.clear()
 
     def _to_dataset_index(self, index_or_str) -> DatasetIndex:
         if type(index_or_str) is str:

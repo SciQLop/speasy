@@ -31,9 +31,11 @@ TimeSerieIndexT = Union[ParameterIndex, ComponentIndex]
 TimeRangeCollectionT = Union[TimetableIndex, CatalogIndex, Iterable[Iterable[Union[TimeT]]]]
 
 PROVIDERS = {}
-# Provider module attributes (amda, cda, ...) are only set by _safe_init_provider, so that
-# __getattr__ can initialize a provider on first access.
+# Provider module attributes (amda, cda, ...) are only set by _safe_init_provider, once the provider has started or
+# failed to: until then every access goes through __getattr__, which waits for _init_lock.
 _init_lock = threading.RLock()
+# Providers being started, by the thread holding _init_lock: their own start may look them up again.
+_starting = set()
 
 
 def _is_server_up(ws_class):
@@ -84,20 +86,24 @@ def _safe_init_provider(ws_class, names, ignore_disabled_status=False):
     """
     main_name = names[0]
     with _init_lock:
-        if globals().get(main_name) is not None:
+        if globals().get(main_name) is not None or main_name in _starting:
             return
-        globals()[main_name] = None
+        _starting.add(main_name)
+        provider = None
         try:
             if ignore_disabled_status or not core_cfg.disabled_providers().intersection(set(names)):
                 if _is_server_up(ws_class):
-                    globals()[main_name] = ws_class()
-                    for name in names:
-                        PROVIDERS[name] = globals()[main_name]
+                    provider = ws_class()
                 else:
                     raise RuntimeError(f'{main_name} is not running')
         except Exception:  # pylint: disable=broad-except
             log.warning(f"Provider {names} initialization failed, disabling provider")
             log.warning(f"Exception: {traceback.format_exc()}")
+        finally:
+            _starting.discard(main_name)
+        globals()[main_name] = provider
+        if provider is not None:
+            PROVIDERS.update(dict.fromkeys(names, provider))
 
 
 def init_provider(name: str, ignore_disabled_status=False):
@@ -130,8 +136,6 @@ def _ensure_provider(name: str):
     if (provider := PROVIDERS.get(name)) is not None:
         return provider
     main_name = main_provider_name(name)
-    # Checked under the lock: _safe_init_provider sets its None marker before the (slow) init,
-    # so an unlocked check would let a concurrent caller see "done" and get no provider.
     with _init_lock:
         if main_name is not None and main_name not in globals():
             init_provider(main_name)
@@ -141,7 +145,7 @@ def _ensure_provider(name: str):
 def __getattr__(name):
     if name in registered_providers():
         _ensure_provider(name)
-        return globals()[name]
+        return globals().get(name)
     if name.startswith('init_') and main_provider_name(name[len('init_'):]) is not None:
         return functools.partial(init_provider, name[len('init_'):])
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

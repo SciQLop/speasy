@@ -1,6 +1,4 @@
-=======
 History
-=======
 
 1.11.1 (unreleased)
 -------------------
@@ -23,6 +21,9 @@ Bug fixes:
   concern inventories loaded from the proxy.
 * Going back to a Speasy version older than 1.8 and forward again no longer breaks ``import speasy``.
 * A remote file cached in text mode can be opened in binary mode, and the other way round.
+* Threads using a provider (e.g. ``spz.cda``) for the first time at the same moment no longer get ``None``, nor an
+  empty or partial inventory: they wait until it has started. Refreshing an inventory no longer empties it meanwhile, and
+  two refreshes can't run at the same time.
 
 1.11.0 (2026-12-21)
 -------------------
