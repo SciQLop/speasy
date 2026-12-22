@@ -1,6 +1,7 @@
 import logging
 import warnings
 import math
+from contextlib import contextmanager
 import numpy as np
 from datetime import datetime, timedelta, timezone
 from functools import wraps
@@ -11,7 +12,7 @@ from speasy.core import progress_bar, randomized_map
 from speasy.core.datetime_range import DateTimeRange
 from speasy.core.inventory.indexes import ParameterIndex
 from speasy.products.variable import merge as merge_variables, to_dictionary, from_dictionary
-from ._request_locker import PendingRequest, lock_expiry, wait_for_lock
+from ._request_locker import PendingRequest, lock_expiry, release_lock, wait_for_lock
 from ._instance import _cache
 from .cache import CacheItem, Cache, add_or_get
 from ..platform import is_running_on_wasm
@@ -243,11 +244,14 @@ class _Cacheable:
         """
         if variable is None:
             # Nothing is cached for "no data": release our locks or other callers wait deduplication_timeout.
-            for fragment in fragments:
-                self.drop_cache_entry(fragment, product, **kwargs)
+            self.release_locks(fragments, product, **kwargs)
             return None
         try:
             for fragment in fragments:
+                # simplify: not in a transaction, which would make every process wait for this write. If another one
+                # takes over right here, its data gets replaced by ours, a few minutes older.
+                if not self._can_write(fragment, product, **kwargs):
+                    continue
                 fragment_end = fragment + fragment_duration
                 self.set_cache_entry(fragment, product,
                                      CacheItem(to_dictionary(variable[fragment:fragment_end]), version,
@@ -256,9 +260,13 @@ class _Cacheable:
         except OSError as e:
             # e.g. a full disk: the data is already downloaded, only caching it failed
             warnings.warn(f"Could not cache {product}: {e}", UserWarning)
-            for fragment in fragments:
-                self.drop_cache_entry(fragment, product, **kwargs)
+            self.release_locks(fragments, product, **kwargs)
         return variable
+
+    def _can_write(self, fragment, product, **kwargs) -> bool:
+        """False once another thread took the fragment over: its data is newer, or about to be."""
+        entry = self.get_cache_entry(fragment, product, **kwargs)
+        return entry is None or (isinstance(entry, PendingRequest) and entry.is_from_current_thread)
 
     def set_cache_entry(self, fragment, product: str, entry, **kwargs):
         key = self.entry_name(self.prefix, product, fragment.isoformat(), **kwargs)
@@ -272,6 +280,20 @@ class _Cacheable:
         key = self.entry_name(self.prefix, product, fragment.isoformat(), **kwargs)
         if key in self.cache:
             self.cache.drop(key)
+
+    def release_locks(self, fragments: List[datetime], product, replace_by=None, **kwargs):
+        for fragment in fragments:
+            release_lock(self.cache, self.entry_name(self.prefix, product, fragment.isoformat(), **kwargs), replace_by)
+
+    @contextmanager
+    def releasing_locks_on_failure(self, fragments: List[datetime], product, **kwargs):
+        """Leaving locks behind would make every other caller wait deduplication_timeout for nothing. BaseException:
+        in a notebook, the process and its locks survive Ctrl-C."""
+        try:
+            yield
+        except BaseException:
+            self.release_locks(fragments, product, **kwargs)
+            raise
 
     def get_or_lock_cache_entry(self, fragment: datetime, product, **kwargs) -> Union[CacheItem, PendingRequest]:
         """Get a cache entry or create a lock for it if it does not exist.
@@ -422,18 +444,12 @@ class Cacheable(object):
 
     def _get_and_wb_fragment_group(self, fragments: List[datetime], fragment_duration: timedelta, get_data,
                                    wrapped_self, product, version, **kwargs) -> Optional[SpeasyVariable]:
-        try:
-            return self._cache.add_to_cache(
-                get_data(
-                    wrapped_self, product=product, start_time=fragments[0],
-                    stop_time=fragments[-1] + fragment_duration, **kwargs),
-                fragments=fragments, product=product, fragment_duration=fragment_duration,
-                version=version, coverage_end=_coverage_end(wrapped_self, product), **kwargs)
-        except Exception as e:
-            # In case of exception, drop all cache entries for the fragments we tried to write and forward the exception
-            for fragment in fragments:
-                self._cache.drop_cache_entry(fragment, product, **kwargs)
-            raise e
+        return self._cache.add_to_cache(
+            get_data(
+                wrapped_self, product=product, start_time=fragments[0],
+                stop_time=fragments[-1] + fragment_duration, **kwargs),
+            fragments=fragments, product=product, fragment_duration=fragment_duration,
+            version=version, coverage_end=_coverage_end(wrapped_self, product), **kwargs)
 
     def _fetch_fragment_groups(self, groups, fragment_duration, get_data, wrapped_self, product, version, **kwargs):
         if not groups:
@@ -470,13 +486,14 @@ class Cacheable(object):
         prefer_cache = kwargs.pop("prefer_cache", False)
         force_refresh = _pop_force_refresh(kwargs)
         fragment_duration, fragments = self._cache.fragment_list(product, dt_range)
-        data_chunks, missing_fragments_for_me, locked_by_others = self._lookup_fragments(
-            fragments, fragment_duration, dt_range, product, version, prefer_cache, force_refresh, **kwargs)
+        with self._cache.releasing_locks_on_failure(fragments, product, **kwargs):
+            data_chunks, missing_fragments_for_me, locked_by_others = self._lookup_fragments(
+                fragments, fragment_duration, dt_range, product, version, prefer_cache, force_refresh, **kwargs)
 
-        data_chunks += self._fetch_fragment_groups(missing_fragments_for_me, fragment_duration, get_data,
-                                                   wrapped_self, product, version, **kwargs)
-        data_chunks += self._retrieve_concurrently_requested_fragments(locked_by_others, fragment_duration, get_data,
-                                                                       wrapped_self, product, version, **kwargs)
+            data_chunks += self._fetch_fragment_groups(missing_fragments_for_me, fragment_duration, get_data,
+                                                       wrapped_self, product, version, **kwargs)
+            data_chunks += self._retrieve_concurrently_requested_fragments(
+                locked_by_others, fragment_duration, get_data, wrapped_self, product, version, **kwargs)
 
         return merge_variables(_hand_over_trimmed(data_chunks, dt_range))
 
@@ -590,10 +607,7 @@ class UnversionedProviderCache(object):
 
     def _release(self, group: List[_Fetch], product, **kwargs):
         for item in group:
-            if item.stale_entry is None:
-                self._cache.drop_cache_entry(item.fragment, product, **kwargs)
-            else:
-                self._cache.set_cache_entry(item.fragment, product, item.stale_entry, **kwargs)
+            self._cache.release_locks([item.fragment], product, replace_by=item.stale_entry, **kwargs)
 
     def _keep_stale_entries(self, group: List[_Fetch], product, **kwargs) -> List[SpeasyVariable]:
         for item in group:
@@ -609,23 +623,18 @@ class UnversionedProviderCache(object):
         # answer "not modified" and keep the old data.
         if group[0].stale_entry is not None and not force_refresh:
             kwargs['if_newer_than'] = max(item.stale_entry.created for item in group)
-        try:
-            data = get_data(wrapped_self, product=product, start_time=fragments[0],
-                            stop_time=fragments[-1] + fragment_duration, **kwargs)
-            if data is None:
-                if force_refresh:
-                    # the server has nothing there any more, so what we had is gone too
-                    self._release([item._replace(stale_entry=None) for item in group], product, **kwargs)
-                    return []
-                return self._keep_stale_entries(group, product, **kwargs)
-            self._cache.add_to_cache(data, fragments, product, fragment_duration=fragment_duration,
-                                     version=self.version, lifetime=self.cache_retention,
-                                     coverage_end=_coverage_end(wrapped_self, product), **kwargs)
-            return [data]
-        except Exception:
-            # Leaving our locks behind would make every other caller wait deduplication_timeout for nothing.
-            self._release(group, product, **kwargs)
-            raise
+        data = get_data(wrapped_self, product=product, start_time=fragments[0],
+                        stop_time=fragments[-1] + fragment_duration, **kwargs)
+        if data is None:
+            if force_refresh:
+                # the server has nothing there any more, so what we had is gone too
+                self._release([item._replace(stale_entry=None) for item in group], product, **kwargs)
+                return []
+            return self._keep_stale_entries(group, product, **kwargs)
+        self._cache.add_to_cache(data, fragments, product, fragment_duration=fragment_duration,
+                                 version=self.version, lifetime=self.cache_retention,
+                                 coverage_end=_coverage_end(wrapped_self, product), **kwargs)
+        return [data]
 
     def _wait_for_others(self, fragments: List[datetime], product, fragment_duration,
                          **kwargs) -> Tuple[List[Optional[SpeasyVariable]], List[List[_Fetch]]]:
@@ -649,23 +658,29 @@ class UnversionedProviderCache(object):
         prefer_cache = kwargs.pop("prefer_cache", False)
         force_refresh = _pop_force_refresh(kwargs)
         fragment_duration, fragments = self._cache.fragment_list(product, dt_range)
-        data_chunks, fetch_groups, waiting = self.split_fragments(fragments, product, fragment_duration,
-                                                                  prefer_cache=prefer_cache,
-                                                                  force_refresh=force_refresh, **kwargs)
-        data_chunks += self._fetch_groups(get_data, wrapped_self, product, fetch_groups, fragment_duration,
-                                          force_refresh, **kwargs)
-        waited, taken_over = self._wait_for_others(waiting, product, fragment_duration, **kwargs)
-        data_chunks += waited
-        data_chunks += self._fetch_groups(get_data, wrapped_self, product, taken_over, fragment_duration,
-                                          force_refresh, **kwargs)
+        with self._cache.releasing_locks_on_failure(fragments, product, **kwargs):
+            data_chunks, fetch_groups, waiting = self.split_fragments(fragments, product, fragment_duration,
+                                                                      prefer_cache=prefer_cache,
+                                                                      force_refresh=force_refresh, **kwargs)
+            data_chunks += self._fetch_groups(get_data, wrapped_self, product, fetch_groups, fragment_duration,
+                                              force_refresh, **kwargs)
+            waited, taken_over = self._wait_for_others(waiting, product, fragment_duration, **kwargs)
+            data_chunks += waited
+            data_chunks += self._fetch_groups(get_data, wrapped_self, product, taken_over, fragment_duration,
+                                              force_refresh, **kwargs)
         return merge_variables(_hand_over_trimmed(data_chunks, dt_range))
 
     def _fetch_groups(self, get_data, wrapped_self, product, groups: List[List[_Fetch]], fragment_duration,
                       force_refresh, **kwargs) -> List[SpeasyVariable]:
         chunks = []
-        for group in progress_bar(leave=False, desc="Downloading missing or outdated fragments", **kwargs)(groups):
-            chunks += self._fetch_group(get_data, wrapped_self, product, group, fragment_duration, force_refresh,
-                                        **kwargs)
+        try:
+            for group in progress_bar(leave=False, desc="Downloading missing or outdated fragments", **kwargs)(groups):
+                chunks += self._fetch_group(get_data, wrapped_self, product, group, fragment_duration, force_refresh,
+                                            **kwargs)
+        except BaseException:
+            for group in groups:  # puts the outdated entries back, those of the groups not fetched yet included
+                self._release(group, product, **kwargs)
+            raise
         return chunks
 
     def __call__(self, get_data):

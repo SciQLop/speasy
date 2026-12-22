@@ -12,7 +12,7 @@ from speasy.core.cache.cache import _migrate_legacy_diskcache, _warn_if_backup_p
 class SpeasyIndex:
     def __init__(self):
         path = index_cfg.path()
-        _migrate_legacy_diskcache(path, move=cache_cfg.migrate_by_moving())
+        _migrate_legacy_diskcache(path, move=cache_cfg.migrate_by_moving(), open_live=lambda p: sc.Index(path=p))
         _warn_if_backup_present(path)
         self._index = _open_or_recover(lambda: sc.Index(path=path), path, "index")
 

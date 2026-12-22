@@ -216,6 +216,30 @@ class LegacyDiskcacheMigration(unittest.TestCase):
         self.assertEqual(live2.get("new_key_from_run3", None), "value_from_pre18_run3")
         self.assertEqual(live2.get("old_key", None), "value_from_pre18_run1")
 
+    def _write_with_a_pre_18_speasy(self, path):
+        legacy = diskcache.Cache(path)
+        legacy["module/from_old_version"] = {"payload": "x" * 200_000}
+        legacy.close()
+
+    def test_entries_of_an_older_version_are_merged_into_the_index(self):
+        with mock.patch("speasy.core.index.speasy_index.index_cfg.path", return_value=self.root):
+            live = SpeasyIndex()
+            live.set("module", "key", "live")
+            live._index.close()
+            self._write_with_a_pre_18_speasy(self.root)
+            merged = SpeasyIndex()
+            self.assertEqual(merged.get("module", "key"), "live")
+            self.assertEqual(merged.get("module", "from_old_version"), {"payload": "x" * 200_000})
+
+    def test_entries_of_an_older_version_are_merged_into_the_cache(self):
+        live = Cache(self.root)
+        live["key"] = "live"
+        live._data.close()
+        self._write_with_a_pre_18_speasy(f"{self.root}/Cache")
+        merged = Cache(self.root)
+        self.assertEqual(merged["key"], "live")
+        self.assertEqual(merged["module/from_old_version"], {"payload": "x" * 200_000})
+
     def test_stray_legacy_file_does_not_trigger_false_positive(self):
         """Real-world caches that migrated with an older pysciqlop-cache release can
         end up with a stray ``cache.db`` (diskcache's own filename) sitting next to

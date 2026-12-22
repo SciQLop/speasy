@@ -73,7 +73,25 @@ class PendingRequest:
 
     @property
     def is_from_current_thread(self):
-        return self._pid == get_native_id()
+        # Containers sharing a cache have their own thread ids, which overlap.
+        return self._pid == get_native_id() and getattr(self, "_owner_host", None) == _HOST
+
+
+def _is_mine(entry) -> bool:
+    return isinstance(entry, PendingRequest) and entry.is_from_current_thread
+
+
+def release_lock(cache, key: str, replace_by=None):
+    """Drops this thread's lock under ``key``, or replaces it by ``replace_by``. Does nothing when the lock is gone:
+    this thread took too long, and the key now holds the lock or the data of the thread that took over."""
+    if not _is_mine(cache.get(key)):
+        return
+    with cache.transact(key):
+        if _is_mine(cache.get(key)):
+            if replace_by is None:
+                cache.drop(key)
+            else:
+                cache.set(key, replace_by)
 
 
 def take_over(cache, key: str, dead: PendingRequest, timeout: int, tag: Optional[str] = None):
@@ -108,8 +126,7 @@ def _try_acquire_lock(key: str, timeout: int) -> PendingRequest:
 
     ``add_or_get`` never mistakes a missing entry for the owner's: when the
     owner drops ``key`` between our failed ``add()`` and our ``get()``, or the
-    lock expired but isn't reaped yet, it retries the ``add()`` and claims the
-    key for real.
+    lock expired but isn't reaped yet, it claims the key for real.
     """
     return add_or_get(_cache, key, PendingRequest(), expire=lock_expiry(timeout), tag=PENDING_REQUEST_TAG)
 
@@ -138,6 +155,4 @@ def request_locker(key: str, timeout: int = 30):
     try:
         yield lock
     finally:
-        entry: Optional[PendingRequest] = _cache.get(key)
-        if entry is not None and (entry.is_from_current_thread or entry.has_timed_out(timeout)):
-            _cache.drop(key)
+        release_lock(_cache, key)

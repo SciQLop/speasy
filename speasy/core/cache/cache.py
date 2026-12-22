@@ -96,15 +96,19 @@ def add_or_get(cache, key: str, value, expire=None, tag: Optional[str] = None):
 
     pysciqlop-cache's get (and ``in``) report an expired entry as missing, while its add refuses the key until the
     background reaper deletes the row, about a second later. An entry this process can't unpickle is missing for get
-    too. Either way the entry is dead, so it is deleted and the add retried: the loop ends once the add succeeds or
-    another process holds a live entry."""
-    while True:
-        if cache.add(key, value, expire=expire, tag=tag):
-            return value
+    too. Either way the entry is dead and gets replaced, in a transaction: another process may be claiming the key at
+    the same moment."""
+    if cache.add(key, value, expire=expire, tag=tag):
+        return value
+    entry = cache.get(key)
+    if entry is not None:
+        return entry
+    with cache.transact(key):
         entry = cache.get(key)
-        if entry is not None:
-            return entry
-        cache.drop(key)
+        if entry is None:
+            cache.set(key, value, expire=expire, tag=tag)
+            return value
+        return entry
 
 
 def _is_already_sciqlop_cache_layout(p: Path) -> bool:
@@ -129,7 +133,11 @@ def _restore_legacy_cache(p: Path, backup: Path) -> None:
     os.rename(str(backup), str(p))
 
 
-def _merge_stray_legacy_entries(p: Path) -> bool:
+def _open_live_cache(path: str):
+    return sc.Cache(cache_path=path, max_size=cache_cfg.size(), serializer=sc.PickleOOBSerializer())
+
+
+def _merge_stray_legacy_entries(p: Path, open_live=_open_live_cache) -> bool:
     """A ``cache.db`` sitting next to an already-migrated ``sciqlop-cache.db`` most
     often means an older Speasy version (which knows nothing about sciqlop-cache)
     was used since the last migration and wrote its own fresh diskcache into the
@@ -167,7 +175,7 @@ def _merge_stray_legacy_entries(p: Path) -> bool:
         f"(likely written by an older Speasy version used since the last "
         f"migration); merging them into the live cache."
     )
-    live = sc.Cache(cache_path=str(p), max_size=cache_cfg.size())
+    live = open_live(str(p))
     merged = 0
     for key in keys:
         try:
@@ -178,7 +186,7 @@ def _merge_stray_legacy_entries(p: Path) -> bool:
         if value is None:
             continue
         try:
-            live.set(key, value)
+            live[key] = value
             merged += 1
         except Exception:
             log.exception(f"Failed to merge legacy entry {key!r} into the live cache at {p}")
@@ -193,7 +201,7 @@ def _merge_stray_legacy_entries(p: Path) -> bool:
     return True
 
 
-def _migrate_legacy_diskcache(full_path: str, move: bool = False) -> bool:
+def _migrate_legacy_diskcache(full_path: str, move: bool = False, open_live=_open_live_cache) -> bool:
     """Detect a legacy diskcache layout at ``full_path`` and migrate it to
     sciqlop-cache format. Returns True if a migration was performed.
 
@@ -222,6 +230,8 @@ def _migrate_legacy_diskcache(full_path: str, move: bool = False) -> bool:
         cache, not from the restored legacy one -- a narrow gap inherent to
         deleting-as-you-go, unlike the default (non-move) mode where the legacy
         cache is fully intact until migration succeeds outright.
+    open_live : Callable[[str], store]
+        Opens the live store at a given path. It must be of the type and serializer Speasy uses there.
     """
     p = Path(full_path)
 
@@ -229,7 +239,7 @@ def _migrate_legacy_diskcache(full_path: str, move: bool = False) -> bool:
         # Already migrated -- but a cache.db here too means a pre-1.8 Speasy
         # version was used again since, and wrote fresh legacy data alongside the
         # live cache. Merge it in rather than silently discarding it.
-        return _merge_stray_legacy_entries(p)
+        return _merge_stray_legacy_entries(p, open_live)
 
     if not _is_legacy_diskcache_layout(p):
         return False

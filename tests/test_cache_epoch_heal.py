@@ -267,6 +267,7 @@ def test_healed_fragment_converges_after_rewrite(cache_instance):
 
     assert c.get_from_cache(fragment, "prod", version=None, prefer_cache=True) is None
 
+    assert c.get_or_lock_from_cache(fragment, "prod", version=None).is_from_current_thread
     fresh_var = SpeasyVariable.from_dictionary(_variable_dict(12, shape_extra=(3,)))
     c.add_to_cache(fresh_var, [fragment], "prod", fragment_duration=timedelta(hours=1),
                   version=None, lifetime=None)

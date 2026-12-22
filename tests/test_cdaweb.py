@@ -14,10 +14,7 @@ from ddt import data, ddt, unpack
 
 
 def reset_cda_inventory_cache_flags():
-    spz.core.index.index.set("cdaweb-inventory", "masters-last-modified", "")
-    spz.core.index.index.set("cdaweb-inventory", "xml_catalog-last-modified", "")
-    if spz.core.index.index.contains("cdaweb-inventory", "tree"):
-        spz.core.index.index.pop("cdaweb-inventory", "tree")
+    spz.core.index.index.pop("cdaweb-inventory", "build_v3")
 
 @ddt
 class SimpleRequest(unittest.TestCase):
