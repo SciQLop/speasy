@@ -266,14 +266,14 @@ class TextAndBinaryModesShareTheCache(unittest.TestCase):
                 url = f"https://example.invalid/{uuid.uuid4()}"
                 self.addCleanup(drop_item, url)
                 contents, downloads = self._read_both(modes, url)
-                self.assertEqual(contents, [self.CONTENT if 'b' in mode else self.CONTENT.decode() for mode in modes])
+                self.assertEqual([self.CONTENT if "b" in mode else self.CONTENT.decode() for mode in modes], contents)
                 self.assertEqual(downloads, 1)
 
     def test_text_cached_by_an_older_version_can_be_read_as_binary(self):
         url = f"https://example.invalid/{uuid.uuid4()}"
         self.addCleanup(drop_item, url)
         add_item(url, CacheItem(self.CONTENT.decode(), "v1"))
-        self.assertEqual(self._read_both(("rb", "r"), url), ([self.CONTENT, self.CONTENT.decode()], 0))
+        self.assertEqual(([self.CONTENT, self.CONTENT.decode()], 0), self._read_both(("rb", "r"), url))
 
 
 if __name__ == '__main__':

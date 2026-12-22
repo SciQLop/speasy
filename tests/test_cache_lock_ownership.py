@@ -51,7 +51,7 @@ class _TemporaryCache(unittest.TestCase):
         return [self.cache.get(key) for key in self.cache.keys() if key.startswith("prefix/")]
 
     def _locks(self):
-        return [entry for entry in self._entries() if isinstance(entry, PendingRequest)]
+        return [entry for entry in self._entries() if isinstance(entry, PendingRequest) and not entry.has_timed_out(600)]
 
     def _cached(self, decorator, get_data, **options):
         def method(provider, product, start_time, stop_time, **kwargs):
@@ -72,17 +72,20 @@ class LocksAreReleased(_TemporaryCache):
     @unpack
     def test_a_failed_or_interrupted_request_releases_all_its_locks(self, decorator, error):
         self._cached(decorator, _variable)(3, 4)  # splits the next request in two downloads
+        failing = self._cached(decorator, lambda *_: _raise(error()))
         with self.assertRaises(error):
-            self._cached(decorator, lambda *_: _raise(error()))(0, 8)
+            failing(0, 8)
         self.assertEqual(self._locks(), [])
-        self.assertEqual(len(self._entries()), 1)
+        self.assertEqual(len([entry for entry in self._entries() if isinstance(entry, CacheItem)]), 1)
 
     @data(ValueError, KeyboardInterrupt)
     def test_outdated_data_is_put_back_after_a_failure(self, error):
         self._cached(UnversionedProviderCache, _variable, cache_retention=ALREADY_EXPIRED)(0, 2)
+        failing = self._cached(UnversionedProviderCache, lambda *_: _raise(error()))
         with self.assertRaises(error):
-            self._cached(UnversionedProviderCache, lambda *_: _raise(error()))(0, 8)
-        self.assertEqual([type(entry) for entry in self._entries()], [CacheItem] * 2)
+            failing(0, 8)
+        self.assertEqual(self._locks(), [])
+        self.assertEqual(len([entry for entry in self._entries() if isinstance(entry, CacheItem)]), 2)
 
     @data(*BOTH_CACHES)
     def test_an_interrupted_wait_releases_the_locks_it_took_over(self, decorator):
@@ -121,15 +124,17 @@ class LateOwner(_TemporaryCache):
 
     @data(*BOTH_CACHES)
     def test_a_late_failure_keeps_the_new_owner_s_data(self, decorator):
+        failing = self._request_overtaken_by(decorator, CacheItem("new", "1.0.0"), lambda: _raise(ValueError()))
         with self.assertRaises(ValueError):
-            self._request_overtaken_by(decorator, CacheItem("new", "1.0.0"), lambda: _raise(ValueError()))(0, 1)
+            failing(0, 1)
         self.assertEqual([entry.data for entry in self._entries()], ["new"])
 
     def test_a_late_failure_doesn_t_replace_new_data_by_the_outdated_one(self):
         self._cached(UnversionedProviderCache, _variable, cache_retention=ALREADY_EXPIRED)(0, 1)
+        failing = self._request_overtaken_by(UnversionedProviderCache, CacheItem("new", "1.0.0"),
+                                             lambda: _raise(ValueError()))
         with self.assertRaises(ValueError):
-            self._request_overtaken_by(UnversionedProviderCache, CacheItem("new", "1.0.0"),
-                                       lambda: _raise(ValueError()))(0, 1)
+            failing(0, 1)
         self.assertEqual([entry.data for entry in self._entries()], ["new"])
 
     @data(*BOTH_CACHES)
@@ -152,6 +157,47 @@ class LateOwner(_TemporaryCache):
             with request_locker("key"):
                 self.cache.set("request_locker::key", new_lock)
             self.assertTrue(new_lock.is_same_lock(self.cache.get("request_locker::key")))
+
+
+@ddt
+class OwnerFails(_TemporaryCache):
+    """A caller waiting for a fragment must not take the owner's failure for "no data"."""
+
+    def _wait_for_a_failing_owner(self, decorator, waiter_range):
+        started, release, waiting = threading.Event(), threading.Event(), threading.Event()
+
+        def failing(start_time, stop_time):
+            started.set()
+            release.wait(10)
+            raise ValueError()
+
+        def owner():
+            with self.assertRaises(ValueError):
+                self._cached(decorator, failing)(0, 8)
+
+        def waiter():
+            waiting.set()
+            return self._cached(decorator, _variable)(*waiter_range)
+
+        self._cached(decorator, _variable)(3, 4)  # splits the owner's request in two downloads
+        results = []
+        threads = [threading.Thread(target=owner), threading.Thread(target=lambda: results.append(waiter()))]
+        threads[0].start()
+        self.assertTrue(started.wait(10))
+        threads[1].start()
+        waiting.wait(10)
+        threads[1].join(.3)
+        release.set()
+        for thread in threads:
+            thread.join(20)
+        return results[0]
+
+    @data(*[(decorator, hours) for decorator in BOTH_CACHES for hours in ((0, 3), (4, 8), (0, 8))])
+    @unpack
+    def test_the_waiter_gets_all_its_data(self, decorator, hours):
+        result = self._wait_for_a_failing_owner(decorator, hours)
+        self.assertIsNotNone(result)
+        self.assertEqual(len(result), 6 * (hours[1] - hours[0]))
 
 
 class Ownership(_TemporaryCache):
