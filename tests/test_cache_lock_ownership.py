@@ -19,6 +19,7 @@ from speasy.products import DataContainer, SpeasyVariable, VariableTimeAxis
 
 START = datetime(2020, 1, 1, tzinfo=timezone.utc)
 BOTH_CACHES = (Cacheable, UnversionedProviderCache)
+ALREADY_EXPIRED = timedelta(seconds=-1)  # a tiny positive one is shorter than a tick of Windows' clock
 
 
 def _hour(h):
@@ -78,7 +79,7 @@ class LocksAreReleased(_TemporaryCache):
 
     @data(ValueError, KeyboardInterrupt)
     def test_outdated_data_is_put_back_after_a_failure(self, error):
-        self._cached(UnversionedProviderCache, _variable, cache_retention=timedelta(microseconds=1))(0, 2)
+        self._cached(UnversionedProviderCache, _variable, cache_retention=ALREADY_EXPIRED)(0, 2)
         with self.assertRaises(error):
             self._cached(UnversionedProviderCache, lambda *_: _raise(error()))(0, 8)
         self.assertEqual([type(entry) for entry in self._entries()], [CacheItem] * 2)
@@ -125,7 +126,7 @@ class LateOwner(_TemporaryCache):
         self.assertEqual([entry.data for entry in self._entries()], ["new"])
 
     def test_a_late_failure_doesn_t_replace_new_data_by_the_outdated_one(self):
-        self._cached(UnversionedProviderCache, _variable, cache_retention=timedelta(microseconds=1))(0, 1)
+        self._cached(UnversionedProviderCache, _variable, cache_retention=ALREADY_EXPIRED)(0, 1)
         with self.assertRaises(ValueError):
             self._request_overtaken_by(UnversionedProviderCache, CacheItem("new", "1.0.0"),
                                        lambda: _raise(ValueError()))(0, 1)
