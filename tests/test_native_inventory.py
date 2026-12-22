@@ -126,6 +126,45 @@ def test_add_and_remove_children(tree):
     assert [p.spz_name() for p in tree.MMS.ds] == ["c"]
 
 
+def listed(root):
+    flat = ProviderInventory()
+    flat.update(root)
+    return flat
+
+
+def test_listing_products_by_uid(tree):
+    flat = listed(tree)
+    assert list(flat.parameters) == ["ds/b"] and list(flat.datasets) == ["ds"] and list(flat.catalogs) == ["cat"]
+    assert flat.parameters["ds/b"] is tree.MMS.ds.b and list(flat.datasets.values()) == [tree.MMS.ds]
+    assert "ds/b" in flat.parameters and "nope" not in flat.parameters and flat.parameters.get("nope") is None
+    assert len(flat.components) == 1 and not flat.timetables and flat.parameters == {"ds/b": tree.MMS.ds.b}
+
+
+def test_a_listing_can_be_changed_and_merged(tree):
+    flat, other = listed(tree), ParameterIndex("o", "p", "o")
+    flat.parameters["o"] = other
+    assert flat.parameters["o"] is other and list(flat.parameters) == ["ds/b", "o"]
+    del flat.parameters["ds/b"]
+    assert list(listed(tree).parameters) == ["ds/b"]  # each listing is independent
+    for merged in (listed(tree).parameters | {"o": other}, {**listed(tree).parameters, "o": other}):
+        assert dict(merged) == {"ds/b": tree.MMS.ds.b, "o": other}
+    assert dict({"o": other} | listed(tree).parameters) == {"ds/b": tree.MMS.ds.b, "o": other}
+    flat.clear()
+    assert not flat.parameters and not flat.datasets and listed(tree).parameters
+
+
+def test_listing_sees_what_was_written_since(tree):
+    tree.MMS.ds.__dict__["b"] = ParameterIndex("b2", "p", "ds/b2")
+    assert list(listed(tree).parameters) == ["ds/b2"] and not listed(tree).components
+
+
+def test_mounting_and_listing_create_no_python_node(view):
+    flat = listed(view)
+    built = view._spz_tree.views
+    assert list(built) == [0] and "ds/b" in flat.parameters and len(flat.parameters) == 1 and list(built) == [0]
+    assert flat.parameters["ds/b"].units == "nT" and len(built) == 2
+
+
 def test_writes_keep_the_identity_of_children(tree):
     ds = tree.MMS.ds
     b = ds.b
@@ -358,3 +397,16 @@ def test_a_provider_serves_views_and_a_refresh_replaces_them():
         assert b.units == "nT"
         """, SPEASY_INVENTORIES_BACKEND="native")
     assert out.returncode == 0, out.stderr
+
+
+@pytest.mark.parametrize("path, expected", [("root.", {"MMS", "cat"}), ("root.MMS.ds.", {"b", "start_date"}),
+                                            ("root.MMS.ds.b.un", {"units"})])
+def test_tab_completion(tree, path, expected, monkeypatch, tmp_path):
+    monkeypatch.setenv("IPYTHONDIR", str(tmp_path))  # not in the user's history
+    completer = pytest.importorskip("IPython.core.completer")
+    from IPython.core.interactiveshell import InteractiveShell
+    shell = InteractiveShell(user_ns={"root": tree})
+    shell.Completer.use_jedi = True
+    with completer.provisionalcompleter():
+        found = {c.text.split(".")[-1] for c in shell.Completer.completions(path, len(path))}
+    assert expected <= found

@@ -8,11 +8,13 @@ The store never changes once built. The first write to a node gives it a real di
 on Python objects but stay in Python, C readers don't see them. Only import this module when the backend is native.
 """
 import copyreg
+from array import array
 from collections.abc import MutableMapping
-from typing import Callable, Dict, Sequence
+from typing import Callable, Dict, Optional, Sequence, Tuple
 
 from speasy_inventory_store import Inventory, NativeStore
 
+from . import category_of
 from .indexes import SpeasyIndex
 
 SPZ_KEYS = ("__spz_type__", "__spz_name__", "__spz_provider__", "__spz_uid__")
@@ -22,7 +24,7 @@ INVENTORY = Inventory()
 
 class _Tree:
     """A native store, and the Python side of its nodes."""
-    __slots__ = ("native", "classes", "views", "dicts", "fillings")
+    __slots__ = ("native", "classes", "views", "dicts", "fillings", "rows")
 
     def __init__(self, root: SpeasyIndex):
         self.native = NativeStore()
@@ -30,17 +32,22 @@ class _Tree:
         self.views: Dict[int, SpeasyIndex] = {}  # one view per node, so that it is the same object on every access
         self.dicts: Dict[int, dict] = {}  # nodes written to
         self.fillings: Dict[int, "_Tree"] = {}  # lazy nodes that loaded: the root of that tree is their content
+        self.rows: Dict[str, array] = {}  # rows of the products of each category
         self._add(None, "", root)
         self.native.finish()
 
     def _add(self, parent, key, node):
-        content = node.__dict__
-        self.classes.setdefault(node.spz_type(), node._spz_class())
-        row = self.native.add(parent, key, node.spz_name(), node.spz_type(), node.spz_provider(), node.spz_uid(),
-                              _metadata(content))
-        for name, child in content.items():
-            if isinstance(child, SpeasyIndex):
-                self._add(row, name, child)
+        children, meta = _split(node.__dict__)
+        kind = node.spz_type()
+        if kind not in self.classes:
+            self.classes[kind] = node._spz_class()
+        row = self.native.add(parent, key, node.spz_name(), kind, node.spz_provider(), node.spz_uid(), meta)
+        for name, child in children:
+            child_row = self._add(row, name, child)
+            category = category_of(type(child))
+            if category is not None:
+                self.rows.setdefault(category, array("Q")).append(child_row)
+        return row
 
     # setdefault everywhere below: two threads asking for the same thing must get the same object
     def view(self, row: int) -> SpeasyIndex:
@@ -91,8 +98,69 @@ class _Tree:
         return native.kind(row), native.name(row), native.provider(row), native.uid(row)
 
 
-def _metadata(content) -> dict:
-    return {k: v for k, v in content.items() if k not in SPZ_KEYS and not isinstance(v, SpeasyIndex)}
+class _NodesByUid(MutableMapping):
+    """A dict of nodes by uid, which creates the view of a stored node only when asked for that node.
+
+    Its keys are read on first use, not when mounting: strings of the Python tree, or made while it is still there, would
+    keep its memory blocks from being given back."""
+    __slots__ = ("_tree", "_rows", "_known")
+
+    def __init__(self, tree: _Tree, rows: Sequence[int] = (), nodes: Optional[dict] = None):
+        self._tree, self._rows, self._known = tree, rows, nodes
+
+    @property
+    def _nodes(self) -> dict:
+        """Rows of the tree, or nodes, by uid."""
+        if self._known is None:
+            self._known = dict(zip(map(self._tree.native.uid, self._rows), self._rows))
+        return self._known
+
+    def __getitem__(self, uid):
+        found = self._nodes[uid]
+        return self._tree.view(found) if type(found) is int else found
+
+    def __setitem__(self, uid, node):
+        self._nodes[uid] = node
+
+    def __delitem__(self, uid):
+        del self._nodes[uid]
+
+    def __contains__(self, uid):
+        return uid in self._nodes
+
+    def __iter__(self):
+        return iter(self._nodes)
+
+    def __len__(self):
+        return len(self._nodes)
+
+    def clear(self):
+        self._nodes.clear()
+
+    def copy(self) -> "_NodesByUid":
+        return self | {}
+
+    def __or__(self, other):
+        return _NodesByUid(self._tree, nodes={**self._nodes, **other})
+
+    def __ror__(self, other):
+        if not other:
+            return _NodesByUid(self._tree, self._rows, None if self._known is None else dict(self._known))
+        return _NodesByUid(self._tree, nodes={**other, **self._nodes})
+
+    def __repr__(self):
+        return repr(dict(self))
+
+
+def _split(content) -> Tuple[list, dict]:
+    """The children, as (key, node), and the metadata."""
+    children, meta = [], {}
+    for key, value in content.items():
+        if isinstance(value, SpeasyIndex):
+            children.append((key, value))
+        elif key not in SPZ_KEYS:
+            meta[key] = value
+    return children, meta
 
 
 class _NodeDict(MutableMapping):
@@ -197,6 +265,12 @@ class _ViewMixin:
     def _spz_class(self) -> type:
         return type(self).__mro__[2]  # the view class, this mixin, the real class
 
+    def _spz_listing(self):
+        tree, row = self._spz_content()
+        if row != 0 or tree.dicts or tree.fillings:  # only a whole tree is listed, as it was built
+            return None
+        return {category: _NodesByUid(tree, rows) for category, rows in tree.rows.items()}
+
     def _spz_replace_content(self, staging: SpeasyIndex, publish: Callable[[SpeasyIndex], None]) -> None:
         tree, row = object.__getattribute__(self, "_spz_tree"), object.__getattribute__(self, "_spz_row")
         filling = _Tree(staging)
@@ -239,6 +313,6 @@ def add_virtual_product(path: Sequence[str], node: SpeasyIndex) -> None:
     """Describes a virtual product in INVENTORY. The node itself, with its callback, stays a Python object."""
     store = NativeStore()
     store.add(None, "", node.spz_name(), node.spz_type(), node.spz_provider(), node.spz_uid(),
-              {k: v for k, v in _metadata(node.__dict__).items() if not k.startswith("__spz_")})
+              {k: v for k, v in _split(node.__dict__)[1].items() if not k.startswith("__spz_")})
     store.finish()
     INVENTORY.add([key or "_" for key in path], store)

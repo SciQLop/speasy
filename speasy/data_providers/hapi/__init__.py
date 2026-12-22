@@ -165,8 +165,8 @@ class HapiWebservice(DataProvider):
 
     def _register(self, loaded: ProviderInventory) -> None:
         """Swaps whole dicts, so a reader iterating the flat inventory never sees it change size."""
-        self.flat_inventory.datasets = {**self.flat_inventory.datasets, **loaded.datasets}
-        self.flat_inventory.parameters = {**self.flat_inventory.parameters, **loaded.parameters}
+        self.flat_inventory.datasets = self.flat_inventory.datasets | loaded.datasets
+        self.flat_inventory.parameters = self.flat_inventory.parameters | loaded.parameters
 
     def _is_current(self, node: SpeasyIndex) -> bool:
         if isinstance(node, HapiServerIndex):
