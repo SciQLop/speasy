@@ -7,6 +7,7 @@ import warnings
 import importlib.metadata
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import List, Optional, Union
 
@@ -22,6 +23,7 @@ from .version import str_to_version, version_to_str, Version
 from speasy.config import cache as cache_cfg
 
 cache_version = str_to_version("3.0")
+_VERSION_KEY = "cache/version"
 
 log = logging.getLogger(__name__)
 
@@ -311,46 +313,23 @@ def _migrate_legacy_diskcache(full_path: str, move: bool = False, open_live=_ope
     return True
 
 
-def _open_or_delete_and_retry(ctor, full_path: str, label: str):
-    """Call ``ctor()`` to open the cache/index database at ``full_path``. If it
-    raises -- the database is corrupted, which can happen after a move-mode
-    migration interrupted mid-way (see ``migrate_by_moving``) or from
-    unrelated disk corruption -- delete the broken directory and retry once
-    with a fresh one.
+def open_store(ctor, full_path: str, label: str, open_live=_open_live_cache):
+    """Open the cache/index database at ``full_path``, migrated from diskcache if needed.
 
-    Both :class:`Cache` and ``SpeasyIndex`` are constructed at Speasy import
-    time, so letting this exception propagate would crash every ``import
-    speasy`` until the user manually found and deleted the offending
-    directory. Degrading to "start over" is preferable: it's just a cache,
-    and a corrupted database has no rollback value worth keeping around --
-    unlike a legacy migration backup, there's nothing recoverable in it.
+    When it can't be opened, Speasy runs without it: failing here would break ``import speasy``, and ``speasy config``,
+    the command that fixes the path. The folder is never deleted, as other processes may be using it.
+    ``open_live``: see ``_migrate_legacy_diskcache``.
     """
     try:
-        return ctor()
-    except Exception:
-        p = Path(full_path)
-        if not p.exists():
-            raise
-        log.exception(
-            f"Could not open the {label} at {full_path} (likely corrupted); deleting it and "
-            f"starting fresh so Speasy can still start."
-        )
-        shutil.rmtree(str(p))
-        return ctor()
-
-
-def _open_or_recover(ctor, full_path: str, label: str):
-    """Open the cache/index database at ``full_path``, see ``_open_or_delete_and_retry``.
-
-    When the folder can't be used at all (no permission, a file in the way, ...), Speasy runs without it:
-    failing here would also break ``speasy config``, the command that fixes the path.
-    """
-    try:
-        return _open_or_delete_and_retry(ctor, full_path, label)
-    except OSError as e:
-        warnings.warn(f"Speasy can't use the {label} folder {full_path} ({e}), so the {label} is disabled. "
-                      f"Set a writable folder with `speasy config set {label}.path <folder>`, "
-                      f"or with the SPEASY_{label.upper()}_PATH environment variable.", UserWarning)
+        _migrate_legacy_diskcache(full_path, move=cache_cfg.migrate_by_moving(), open_live=open_live)
+        _warn_if_backup_present(full_path)
+        return ctor(full_path)
+    except (OSError, RuntimeError, ValueError) as e:
+        reason = str(e).partition(" while executing")[0]  # the rest is the SQL statement
+        warnings.warn(f"Speasy can't use the {label} folder {full_path} ({reason}), so the {label} is disabled until the "
+                      f"next start. If it happens again, close every program using Speasy and delete this folder, or "
+                      f"set another one with `speasy config set {label}.path <folder>` "
+                      f"or the SPEASY_{label.upper()}_PATH environment variable.", UserWarning)
         return _noop_cache.Cache()
 
 
@@ -411,39 +390,48 @@ def delete_migration_backups() -> List[str]:
     return deleted
 
 
+def _stored_version(store) -> Version:
+    return str_to_version(store.get(_VERSION_KEY, default="0.0.0"))
+
+
+_STORES = {
+    "Cache": lambda path: sc.Cache(cache_path=path, max_size=cache_cfg.size(), serializer=sc.PickleOOBSerializer()),
+    "Fanout": lambda path: sc.FanoutCache(cache_path=path, shard_count=8, max_size=cache_cfg.size(),
+                                          serializer=sc.PickleOOBSerializer()),
+}
+
+
+def _open_current_version(cache_type: str, full_path: str):
+    """Open the store and empty it if it was written in an older format.
+
+    The check and the clear share a transaction, so a process can't drop what another one stored in between.
+    """
+    store = _STORES[cache_type](full_path)
+    store.reset_stats()
+    with store.transact(*([_VERSION_KEY] if cache_type == "Fanout" else [])):
+        if _stored_version(store) < cache_version:
+            store.clear()
+            store[_VERSION_KEY] = version_to_str(cache_version)
+    return store
+
+
 class Cache:
     __slots__ = ["cache_file", "_data", "cache_type"]
 
     def __init__(self, cache_path: str = "", cache_type: str = "Cache"):
-        full_path = f"{cache_path}/{cache_type}"
-        _migrate_legacy_diskcache(full_path, move=cache_cfg.migrate_by_moving())
-        _warn_if_backup_present(full_path)
-
-        if cache_type == "Fanout":
-            self._data = _open_or_recover(
-                lambda: sc.FanoutCache(cache_path=full_path, shard_count=8, max_size=cache_cfg.size(),
-                                       serializer=sc.PickleOOBSerializer()),
-                full_path, "cache")
-        elif cache_type == "Cache":
-            self._data = _open_or_recover(
-                lambda: sc.Cache(cache_path=full_path, max_size=cache_cfg.size(), serializer=sc.PickleOOBSerializer()),
-                full_path, "cache")
-        else:
+        if cache_type not in _STORES:
             raise ValueError(f"Unimplemented cache type: {cache_type}")
-
+        full_path = f"{cache_path}/{cache_type}"
         self.cache_type = cache_type
-        self._data.reset_stats()
-        if self.version < cache_version:
-            self._data.clear()
-            self.version = cache_version
+        self._data = open_store(partial(_open_current_version, cache_type), full_path, "cache")
 
     @property
     def version(self):
-        return str_to_version(self._data.get("cache/version", default="0.0.0"))
+        return _stored_version(self._data)
 
     @version.setter
     def version(self, v: Union[str, Version]):
-        self._data["cache/version"] = v if type(v) is str else version_to_str(v)
+        self._data[_VERSION_KEY] = v if type(v) is str else version_to_str(v)
 
     def disk_size(self):
         return self._data.volume()

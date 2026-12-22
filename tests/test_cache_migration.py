@@ -95,43 +95,6 @@ class LegacyDiskcacheMigration(unittest.TestCase):
         self.assertEqual(list(remaining), [],
                          "legacy entries should be deleted once migrated in move mode")
 
-    def test_corrupted_cache_db_is_deleted_and_speasy_still_starts(self):
-        """A corrupted sciqlop-cache.db (e.g. left behind by a move-mode migration
-        interrupted mid-way, or unrelated disk corruption) makes the native backend
-        raise on open. Since Cache() is constructed at Speasy import time
-        (speasy/core/cache/_instance.py), letting that exception propagate would
-        crash every ``import speasy`` until the user manually deleted the offending
-        directory. Speasy must instead delete the broken directory (it has no
-        rollback value -- it's corrupted) and start fresh."""
-        full_path = f"{self.root}/Cache"
-        os.makedirs(full_path, exist_ok=True)
-        with open(os.path.join(full_path, "sciqlop-cache.db"), "wb") as f:
-            f.write(b"not a real sqlite database")
-
-        cache = Cache(self.root)  # must not raise
-        cache.set("k", "v")
-        self.assertEqual(cache.get("k"), "v")
-
-        leftovers = [p for p in os.listdir(self.root) if p != "Cache"]
-        self.assertEqual(leftovers, [], "the corrupted directory should be deleted, not left around")
-
-    def test_corrupted_index_db_is_deleted_and_speasy_still_starts(self):
-        """Same corruption-recovery guarantee for the inventory disk-index
-        (SpeasyIndex), which is also constructed at Speasy import time
-        (speasy/core/index/__init__.py)."""
-        os.makedirs(self.root, exist_ok=True)
-        with open(os.path.join(self.root, "sciqlop-cache.db"), "wb") as f:
-            f.write(b"not a real sqlite database")
-
-        with mock.patch.dict(os.environ, {"SPEASY_INDEX_PATH": self.root}):
-            index = SpeasyIndex()  # must not raise
-            index.set("mod", "key", "value")
-            self.assertEqual(index.get("mod", "key"), "value")
-
-        leftovers = [p for p in os.listdir(os.path.dirname(self.root))
-                     if p.startswith(f"{os.path.basename(self.root)}.")]
-        self.assertEqual(leftovers, [], "no corrupted-directory leftovers should remain")
-
     def test_index_pop_of_missing_key_returns_default(self):
         """pysciqlop-cache 0.2 made ``Index.pop(missing)`` raise KeyError; SpeasyIndex.pop
         must keep returning a default instead."""
