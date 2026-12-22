@@ -8,6 +8,8 @@ from unittest.mock import Mock, patch
 
 import speasy as spz
 from speasy.core import dataprovider as dp
+from speasy.core.inventory import ProviderInventory
+from speasy.core.inventory.indexes import ParameterIndex, SpeasyIndex
 from speasy.core.requests_scheduling import request_dispatch as rd
 
 
@@ -174,6 +176,56 @@ class EnsureProvider(_IsolatedProviders):
         self.assertIsInstance(results["first"], SlowProvider)
         self.assertIs(results["second"], results["first"])
 
+    def test_module_attribute_is_never_none_while_the_provider_starts(self):
+        started, release = threading.Event(), threading.Event()
+
+        @self._register
+        class SlowProvider:
+            NAME, ALIASES = "cda", ()
+
+            def __init__(self):
+                started.set()
+                release.wait(10)
+
+        results = {}
+        first = threading.Thread(target=lambda: results.__setitem__("first", spz.cda))
+        first.start()
+        started.wait(10)
+        second = threading.Thread(target=lambda: results.__setitem__("second", spz.cda))
+        second.start()
+        second.join(0.2)
+        release.set()
+        first.join(10)
+        second.join(10)
+        self.assertIsInstance(results["first"], SlowProvider)
+        self.assertIs(results["second"], results["first"])
+
+    def test_a_provider_using_its_own_attribute_while_starting_gets_none(self):
+        @self._register
+        class Recursive:
+            NAME, ALIASES = "cda", ()
+
+            def __init__(self):
+                self.seen = spz.cda
+
+        self.assertIsInstance(spz.cda, Recursive)
+        self.assertIsNone(spz.cda.seen)
+
+    def test_a_failed_start_is_not_retried_on_each_access(self):
+        attempts = []
+
+        @self._register
+        class Broken:
+            NAME, ALIASES = "cda", ()
+
+            def __init__(self):
+                attempts.append(self)
+                raise RuntimeError("down")
+
+        self.assertIsNone(spz.cda)
+        self.assertIsNone(spz.cda)
+        self.assertEqual(len(attempts), 1)
+
     def test_initialized_provider_does_not_wait_for_another_init(self):
         provider, lock_held, release = object(), threading.Event(), threading.Event()
         results = {}
@@ -195,6 +247,115 @@ class EnsureProvider(_IsolatedProviders):
         holder.join(10)
         user.join(10)
         self.assertIs(returned_while_locked, provider)
+
+
+class PublishedInventory(_IsolatedProviders):
+    """Other threads only ever see a provider's complete inventory."""
+
+    def setUp(self):
+        super().setUp()
+        flat = patch.dict(spz.inventories.flat_inventories.__dict__)
+        flat.start()
+        self.addCleanup(flat.stop)
+        for name in ("cda", "cdaweb"):
+            spz.inventories.flat_inventories.__dict__.pop(name, None)
+
+    def _provider_pausing_in_patch_inventory(self):
+        paused, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        @self._register
+        class Pausing(dp.DataProvider):
+            NAME, ALIASES = "cda", ("cdaweb",)
+
+            def _inventory(self, provider_name, **kwargs):
+                build = getattr(self, "builds", 0) + 1
+                self.builds = build
+                root = SpeasyIndex(provider="cda", name="cda", uid="cda", meta={"build_date": str(build)})
+                root.product = ParameterIndex(provider="cda", name="product", uid="product")
+                return root
+
+            def patch_inventory(self, root):
+                paused.set()
+                release.wait(10)
+                root.patched = "yes"
+                return root
+
+        return paused, release
+
+    def _read_while_paused(self, read, paused, release):
+        result = []
+        self.assertTrue(paused.wait(10))
+        reader = threading.Thread(target=lambda: result.append(read()))
+        reader.start()
+        reader.join(.2)
+        release.set()
+        reader.join(10)
+        return result[0]
+
+    def _first_start(self, read):
+        paused, release = self._provider_pausing_in_patch_inventory()
+        starter = threading.Thread(target=lambda: rd._ensure_provider("cda"))
+        starter.start()
+        value = self._read_while_paused(read, paused, release)
+        starter.join(10)
+        return value
+
+    def test_flat_inventory_is_complete_on_concurrent_first_use(self):
+        self.assertEqual(self._first_start(lambda: list(spz.inventories.flat_inventories.cdaweb.parameters)),
+                         ["product"])
+
+    def test_tree_is_patched_on_concurrent_first_use(self):
+        self.assertEqual(self._first_start(lambda: getattr(spz.inventories.tree.cda, "patched", "no")), "yes")
+
+    def test_products_stay_listed_during_a_refresh(self):
+        paused, release = self._provider_pausing_in_patch_inventory()
+        release.set()
+        provider = rd._ensure_provider("cda")
+        paused.clear()
+        release.clear()
+        refresh = threading.Thread(target=provider.update_inventory)
+        refresh.start()
+        tree, flat = self._read_while_paused(
+            lambda: (hasattr(spz.inventories.tree.cda, "product"), list(provider.flat_inventory.parameters)),
+            paused, release)
+        refresh.join(10)
+        self.assertTrue(tree)
+        self.assertEqual(flat, ["product"])
+
+    def test_two_refreshes_never_run_at_the_same_time(self):
+        paused, release = self._provider_pausing_in_patch_inventory()
+        release.set()
+        provider = rd._ensure_provider("cda")
+        paused.clear()
+        release.clear()
+        refreshes = [threading.Thread(target=provider.update_inventory) for _ in range(2)]
+        refreshes[0].start()
+        self.assertTrue(paused.wait(10))
+        refreshes[1].start()
+        refreshes[1].join(.2)
+        builds_during_the_first_refresh = provider.builds
+        release.set()
+        for refresh in refreshes:
+            refresh.join(10)
+        self.assertEqual(builds_during_the_first_refresh, 2)
+        self.assertEqual(provider.builds, 3)
+
+    def test_products_stay_listed_while_the_flat_inventory_is_rebuilt(self):
+        inventory, seen = ProviderInventory(), []
+        root = SpeasyIndex(provider="cda", name="cda", uid="cda")
+        root.product = ParameterIndex(provider="cda", name="product", uid="product")
+        inventory.replace_by(root)
+        register = ProviderInventory._register_nodes
+
+        def spying(self, node):
+            seen.append(list(inventory.parameters))
+            register(self, node)
+
+        with patch.object(ProviderInventory, "_register_nodes", spying):
+            inventory.replace_by(root)
+        self.assertEqual([listed for listed in seen if listed != ["product"]], [])
+        self.assertEqual(list(inventory.parameters), ["product"])
 
 
 class UnavailableProviderErrors(_IsolatedProviders):

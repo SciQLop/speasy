@@ -53,6 +53,13 @@ class ProviderInventory:
     def update(self, root: SpeasyIndex):
         self._register_nodes(root)
 
+    def replace_by(self, root: SpeasyIndex):
+        """Lists the products of ``root`` instead of the current ones, which other threads see until the new lists
+        are complete."""
+        new = ProviderInventory()
+        new.update(root)
+        self.__dict__.update({name: nodes for name, nodes in vars(new).items() if name != '_type_lookup'})
+
 
 class FlatInventories:
     def __init__(self):
