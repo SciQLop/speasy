@@ -23,7 +23,7 @@ from speasy.core.hapi.inventory import (HapiDatasetIndex, HapiServerIndex, build
                                         iso8601_duration, load_into)
 from speasy.core.hapi.registry import blocked_reason, bundled_registry, enabled_servers, server_key
 from speasy.core.inventory import ProviderInventory
-from speasy.core.inventory.backend import is_native
+from speasy.core.inventory.backend import growing, is_native
 from speasy.core.inventory.indexes import DatasetIndex, ParameterIndex, SpeasyIndex
 from speasy.core.proxy import PROXY_ALLOWED_KWARGS, GetProduct, Proxyfiable
 from speasy.products.variable import SpeasyVariable, merge
@@ -115,12 +115,13 @@ class HapiWebservice(DataProvider):
     def _configured_servers_of(self, served: SpeasyIndex) -> SpeasyIndex:
         """The servers of the config, filled when ``served`` (the proxy's tree) has them: it lists the registry's,
         while the config may disable some and add others."""
-        root = SpeasyIndex(name=self.provider_name, provider=self.provider_name, uid=self.provider_name,
-                           meta={'build_date': served.__dict__.get('build_date',
-                                                                   datetime.now(tz=timezone.utc).isoformat())})
+        root = growing(served)
+        for key in [k for k, v in root.__dict__.items() if isinstance(v, SpeasyIndex) and k not in self._servers]:
+            del root.__dict__[key]
         for key, record in self._servers.items():
-            node = served.__dict__.get(key)
-            root.__dict__[key] = node if isinstance(node, SpeasyIndex) else self._lazy_server(key, record)
+            if not isinstance(root.__dict__.get(key), SpeasyIndex):
+                root.__dict__[key] = self._lazy_server(key, record)
+        root.__dict__.setdefault('build_date', datetime.now(tz=timezone.utc).isoformat())
         return root
 
     def _load_server(self, node: HapiServerIndex) -> None:

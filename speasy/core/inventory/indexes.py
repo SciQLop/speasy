@@ -46,6 +46,10 @@ class SpeasyIndex:
         """The index class to build a similar node with: a node read from the native store is of a subclass of it."""
         return type(self)
 
+    def _spz_staging(self, **fields) -> 'SpeasyIndex':
+        """A node of the same class, to build new content for this one."""
+        return self._spz_class()(**fields)
+
     def _spz_replace_content(self, staging: 'SpeasyIndex', publish: Callable[['SpeasyIndex'], None]) -> None:
         """Takes ``staging``'s content at once. ``publish`` gets the node holding the children to be, just before."""
         publish(staging)

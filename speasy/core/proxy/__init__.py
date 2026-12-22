@@ -13,7 +13,7 @@ from speasy.config import inventories as inventories_cfg
 from speasy.config import proxy as proxy_cfg
 from .. import http, make_utc_datetime
 from ..index import index
-from ..inventory.indexes import from_dict as inventory_from_dict
+from ..inventory import backend as inventory_backend
 from ... import SpeasyIndex
 from ...products.variable import from_dictionary as var_from_dict
 from ..cache import CacheCall
@@ -169,9 +169,11 @@ class GetProduct:
 class GetInventory:
     @staticmethod
     def get(provider: str, **kwargs):
-        saved_inventory: SpeasyIndex = index.get("proxy_inventories", provider, None)
+        inventories = inventory_backend.cache_name("proxy_inventories")
+        save_dates = inventory_backend.cache_name("proxy_inventories_save_date")
+        saved_inventory = inventory_backend.from_cache(index.get(inventories, provider, None))
         saved_inventory_dt: datetime = make_utc_datetime(
-            index.get("proxy_inventories_save_date", provider, datetime.fromtimestamp(0, tz=timezone.utc)))
+            index.get(save_dates, provider, datetime.fromtimestamp(0, tz=timezone.utc)))
         if saved_inventory is not None and \
                 saved_inventory_dt + timedelta(days=inventories_cfg.cache_retention_days.get()) > datetime.now(
             tz=timezone.utc):
@@ -192,9 +194,9 @@ class GetInventory:
         resp = http.get(f"{url}/get_inventory", params=kwargs, headers=headers)
         log.debug(f"Asking {provider} inventory from proxy {resp.url}, {resp.headers}")
         if resp.status_code == 200:
-            inventory = inventory_from_dict(load_response(resp), version=2)
-            index.set("proxy_inventories", provider, inventory)
-            index.set("proxy_inventories_save_date", provider, datetime.now(tz=timezone.utc))
+            inventory = inventory_backend.from_dict(load_response(resp))
+            index.set(inventories, provider, inventory_backend.to_cache(inventory))
+            index.set(save_dates, provider, datetime.now(tz=timezone.utc))
             return inventory
         if resp.status_code == 304:
             return saved_inventory

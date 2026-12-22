@@ -5,6 +5,7 @@ from .indexes import ParameterIndex, DatasetIndex, TimetableIndex, ComponentInde
 
 _CATEGORIES = {ParameterIndex: "parameters", DatasetIndex: "datasets", TimetableIndex: "timetables",
                ComponentIndex: "components", CatalogIndex: "catalogs"}
+CATEGORIES = tuple(_CATEGORIES.values())
 
 
 @lru_cache(maxsize=None)
@@ -48,12 +49,12 @@ class ProviderInventory:
 
     def _register_nodes(self, node: SpeasyIndex):
         """Depth first with a stack, not recursive: a deep tree would overflow Python's, and a cycle would never end."""
-        stack, visited = [node], set()
+        stack, visited = [node], {}  # visited nodes are kept: the id of a freed one could be reused
         while stack:
             current = stack.pop()
             if not isinstance(current, SpeasyIndex) or id(current) in visited:
                 continue
-            visited.add(id(current))
+            visited[id(current)] = current
             if current is not node:
                 self._file(current)
             stack.extend(reversed(list(current.__dict__.values())))

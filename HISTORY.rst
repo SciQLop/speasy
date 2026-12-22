@@ -34,7 +34,9 @@ New features:
 
 * The inventory can be held by a native store instead of Python objects (#433). It is off by default: set
   ``inventories.backend`` (or ``SPEASY_INVENTORIES_BACKEND``) to ``native``, after
-  ``pip install "speasy[native-inventory]"``. Inventory nodes behave the same, writes included, and virtual products are in the store too.
+  ``pip install "speasy[native-inventory]"``. Providers then build their tree straight in the store, so Speasy starts
+  faster and takes less memory. Inventory nodes behave the same, writes included, and virtual products are in the store
+  too.
 
 Bug fixes:
 

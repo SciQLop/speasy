@@ -41,10 +41,13 @@ def build_tree():
     return root
 
 
-@pytest.fixture(params=["python", "native"])
+@pytest.fixture(params=["python", "native", "building"])
 def tree(request):
+    """A tree of each backend, and one still being built in the store."""
     root = build_tree()
-    return native.mount(root, "test_provider") if request.param == "native" else root
+    if request.param == "native":
+        return native.mount(root, "test_provider")
+    return native.editable(root) if request.param == "building" else root
 
 
 @pytest.fixture
@@ -226,6 +229,91 @@ def test_concurrent_writes_are_all_kept(tree):
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert all(getattr(b, f"k{i}") == i for i in range(16))
+
+
+class TestBuilding:
+    """Providers build their tree as with Python objects, but straight in the store."""
+
+    @pytest.fixture
+    def root(self):
+        return native.editable(SpeasyIndex("p", "p", "p", meta={"build_date": "2026"}))
+
+    def test_a_node_attached_to_the_tree_stays_usable(self, root):
+        ds = DatasetIndex("ds", "p", "ds")
+        b = ParameterIndex("b", "p", "ds/b", meta={"units": "nT"})
+        ds.__dict__["b"] = b
+        root.ds = ds
+        assert root.ds is ds and ds.b is b and native.is_view(b)
+        ds.title, b.units = "a", "T"
+        ds.c = ParameterIndex("c", "p", "ds/c")
+        root = native.mount(root, "test_provider")
+        assert root.ds is ds and root.ds.b is b and [p.spz_uid() for p in root.ds] == ["ds/b", "ds/c"]
+        assert root.ds.title == "a" and root.ds.b.units == "T"
+        assert find("test_provider", "ds", "c") and dict(native.INVENTORY.search("units:T"))
+
+    def test_nodes_are_not_kept_in_python(self, root):
+        for i in range(100):
+            make_inventory_node(root, ParameterIndex, f"b{i}", "p", f"b{i}", units="nT")
+        assert len(native._tree_of(root).views) <= 2
+        assert root.b7.units == "nT"
+
+    def test_values_changed_in_place_reach_the_store(self, root):
+        root.shape = [3]
+        root.shape.append(4)
+        assert root.shape == [3, 4] and vars(root)["shape"] == [3, 4]
+        assert native.from_bytes(native.to_bytes(root)).shape == [3, 4]
+        native.mount(root, "test_provider")
+        assert native._tree_of(root).native.meta(0)["shape"] == [3, 4]
+
+    def test_a_node_taken_out_is_a_python_node_again(self, root):
+        ds = make_inventory_node(root, DatasetIndex, "ds", "p", "ds", title="a")
+        b = make_inventory_node(ds, ParameterIndex, "b", "p", "ds/b", units="nT")
+        assert root.__dict__.pop("ds") is ds and not hasattr(root, "ds")
+        assert type(ds) is DatasetIndex and type(b) is ParameterIndex and ds.b is b
+        assert ds.title == "a" and b.units == "nT"
+        root.moved = ds
+        assert root.moved is ds and native.is_view(b) and root.moved.b is b
+
+    def test_a_replaced_node_keeps_its_content(self, root):
+        old = make_inventory_node(root, ParameterIndex, "b", "p", "old", units="nT")
+        new = make_inventory_node(root, ParameterIndex, "b", "p", "new", force=True)
+        assert root.b is new and new.spz_uid() == "new" and not hasattr(new, "units")
+        assert type(old) is ParameterIndex and old.units == "nT" and old.spz_uid() == "old"
+        root.b = 3
+        assert root.b == 3 and new.spz_uid() == "new"
+
+    def test_one_node_at_two_places_is_copied(self, root):
+        b = root.b = ParameterIndex("b", "p", "b", meta={"units": "nT"})
+        root.twin = b
+        assert root.b is b and root.twin is not b and root.twin == b
+
+    def test_a_new_store_from_a_node_of_another(self, root, view):
+        root.ds = view.MMS.ds
+        assert root.ds == view.MMS.ds and root.ds is not view.MMS.ds
+        assert view.MMS.ds.b.units == "nT"
+
+    def test_from_dict_and_bytes_give_the_same_tree(self, tree):
+        del tree.MMS.ds.b.marker
+        content = to_dict(tree, version=2)
+        rebuilt = native.from_dict(content)
+        assert rebuilt == tree and isinstance(rebuilt.MMS.ds.b, ParameterIndex)
+        again = native.from_bytes(native.to_bytes(rebuilt))
+        assert to_dict(again, version=2) == content
+        again.MMS.ds.c = ParameterIndex("c", "p", "ds/c")
+        assert list(listed(native.mount(again, "test_provider")).parameters) == ["ds/b", "ds/c"]
+
+    def test_what_changed(self, root):
+        def same():
+            return native.from_bytes(native.to_bytes(root))
+        root.shape, root.fill = [1], float("nan")
+        new, other, later = same(), same(), same()
+        root = native.mount(root, "test_provider")
+        other.shape = [2]
+        later.build_date = "2027"
+        assert not native.has_changed(root, new) and native.has_changed(root, other)
+        assert not native.has_changed(root, later) and later.build_date == "2027"
+        root.mine = 1
+        assert native.has_changed(root, new)
 
 
 def find(*path):

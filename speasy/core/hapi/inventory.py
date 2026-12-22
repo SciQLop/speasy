@@ -119,7 +119,7 @@ def load_into(node: SpeasyIndex, fill: Callable[[SpeasyIndex], None],
     sees it change size, and a failed ``fill`` leaves ``node`` untouched. ``publish`` gets a node with the final
     children before ``node`` shows them."""
     meta = {k: v for k, v in node.__dict__.items() if not k.startswith('__spz_')}
-    staging = node._spz_class()(name=node.spz_name(), provider=node.spz_provider(), uid=node.spz_uid(),
+    staging = node._spz_staging(name=node.spz_name(), provider=node.spz_provider(), uid=node.spz_uid(),
                                 meta={**meta, _LOADED: True})
     fill(staging)
     node._spz_replace_content(staging, publish)
@@ -207,7 +207,7 @@ def _dataset_meta(uid: str, info: Mapping) -> dict:
 
 def _folder(parent: SpeasyIndex, uid: str, segment: str) -> SpeasyIndex:
     return _child(parent, segment,
-                  matches=lambda node: type(node) is SpeasyIndex and node.spz_uid() == uid,
+                  matches=lambda node: node._spz_class() is SpeasyIndex and node.spz_uid() == uid,
                   make=lambda n: SpeasyIndex(name=n, provider=parent.spz_provider(), uid=uid))
 
 
