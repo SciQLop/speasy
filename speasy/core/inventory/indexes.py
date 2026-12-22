@@ -51,6 +51,10 @@ class SpeasyIndex:
         publish(staging)
         self.__dict__ = staging.__dict__
 
+    def _spz_listing(self) -> Optional[dict]:
+        """{category: {uid: node}} of the nodes below, when it is known without visiting them."""
+        return None
+
     def __repr__(self):
         return f'<SpeasyIndex: {self.spz_name()}>'
 

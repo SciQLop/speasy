@@ -36,6 +36,10 @@ New features:
   ``inventories.backend`` (or ``SPEASY_INVENTORIES_BACKEND``) to ``native``, after
   ``pip install "speasy[native-inventory]"``. Inventory nodes behave the same, writes included, and virtual products are in the store too.
 
+Bug fixes:
+
+* Listing the products of a very deep inventory tree, or of one with a cycle, no longer fails.
+
 1.11.0 (2026-12-21)
 -------------------
 
