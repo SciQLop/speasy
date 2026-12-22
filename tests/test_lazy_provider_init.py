@@ -98,7 +98,8 @@ class LazyProviderInit(unittest.TestCase):
 class _IsolatedProviders(unittest.TestCase):
     # In-process counterpart of the subprocess tests above, provider classes are faked in the registry
     def setUp(self):
-        for namespace in (rd.__dict__, rd.PROVIDERS, spz.inventories.tree.__dict__, dp._PROVIDER_CLASSES):
+        for namespace in (rd.__dict__, rd.PROVIDERS, dp.PROVIDERS, dp._PROVIDER_CLASSES,
+                          spz.inventories.tree.__dict__, spz.inventories.flat_inventories.__dict__):
             patcher = patch.dict(namespace)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -254,9 +255,6 @@ class PublishedInventory(_IsolatedProviders):
 
     def setUp(self):
         super().setUp()
-        flat = patch.dict(spz.inventories.flat_inventories.__dict__)
-        flat.start()
-        self.addCleanup(flat.stop)
         for name in ("cda", "cdaweb"):
             spz.inventories.flat_inventories.__dict__.pop(name, None)
 
