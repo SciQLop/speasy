@@ -24,6 +24,6 @@ def is_native() -> bool:
         return False
     if not is_usable():
         log.warning("The native inventory backend needs speasy-inventory-store 0.2 or later, which is not installed: "
-                    "using the python backend instead")
+                    "using the python backend instead. To install it: pip install 'speasy[native-inventory]'")
         return False
     return True
