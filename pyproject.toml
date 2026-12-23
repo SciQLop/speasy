@@ -68,7 +68,7 @@ zstd = ["pyzstd"]
 # kept so that "speasy[blosc]" still installs: numcodecs is now a dependency
 blosc = []
 xarray = ["xarray"]
-native-inventory = ["speasy-inventory-store>=0.2.0"]
+native-inventory = ["speasy-inventory-store>=0.3.0"]
 
 [dependency-groups]
 dev = [
@@ -81,7 +81,7 @@ dev = [
     "cogapp",
     "pyftpdlib",
     "xarray",
-    "speasy-inventory-store>=0.2.0",
+    "speasy-inventory-store>=0.3.0",
 ]
 wasm = [
     "pytest-pyodide; python_version >= '3.14'",

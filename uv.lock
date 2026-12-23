@@ -4490,7 +4490,7 @@ requires-dist = [
     { name = "pyzstd", marker = "extra == 'zstd'" },
     { name = "requests" },
     { name = "scipy" },
-    { name = "speasy-inventory-store", marker = "extra == 'native-inventory'", specifier = ">=0.2.0" },
+    { name = "speasy-inventory-store", marker = "extra == 'native-inventory'", specifier = ">=0.3.0" },
     { name = "tqdm" },
     { name = "urllib3", specifier = ">=1.26.0" },
     { name = "xarray", marker = "extra == 'xarray'" },
@@ -4506,7 +4506,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pyzstd" },
-    { name = "speasy-inventory-store", specifier = ">=0.2.0" },
+    { name = "speasy-inventory-store", specifier = ">=0.3.0" },
     { name = "watchdog" },
     { name = "xarray" },
 ]
@@ -4532,14 +4532,14 @@ wasm = [
 
 [[package]]
 name = "speasy-inventory-store"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4c/88/345da753d15bd8736d16d3e3c53acf438f3d0c0adb083e4dc5933c95a1c6/speasy_inventory_store-0.2.0.tar.gz", hash = "sha256:1bb28acf5e733bd6775b2ca80b2694c906112df921df9c607b14f7c0a4799150", size = 2033305, upload-time = "2026-12-22T21:34:14.965Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1c/6c/4bab7cb9a0965050058efade722fc54a81400af32218499927d3ed491250/speasy_inventory_store-0.3.0.tar.gz", hash = "sha256:4445c50429a92b8505fa861e2afaa056c19881c93fe950151ec3897c04f5dcb8", size = 2045718, upload-time = "2026-12-23T00:46:11.374Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/7f/b6cea96c671b3cd36e5ed52f026c88b2a9ad3387a0a065da8ccba477f15a/speasy_inventory_store-0.2.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:073467a25a45855abddc66dfa80f03b30497a91993d43a232dfb82fe858b9c5e", size = 1149942, upload-time = "2026-12-22T21:34:09.829Z" },
-    { url = "https://files.pythonhosted.org/packages/be/39/7d85300d96c90882fad6a4d77a9e5e6051928fd3bc9db8e932fd6bf982dd/speasy_inventory_store-0.2.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:dcceb0b2a28c839c8ffcade1e29024919e637d85ad601b1d61de2b58e758b5b1", size = 624907, upload-time = "2026-12-22T21:34:11.223Z" },
-    { url = "https://files.pythonhosted.org/packages/62/46/52de48886f21f976b17ae7458373958b53558bf8af2e1e1e3f53647a3ae5/speasy_inventory_store-0.2.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a01a1747bb9f164769a431108a71c55a7a0aec2aa136a187b2af57c0f347106c", size = 630816, upload-time = "2026-12-22T21:34:12.44Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/01/a9319809502a150b2a0fa8a9d0f87c858a2a5f1fab163d6bcf45a9d82017/speasy_inventory_store-0.2.0-cp310-abi3-win_amd64.whl", hash = "sha256:1fc1efc94ade47f0c013f91af5ff32e2a14586331bc972c7af68adf2bdcc537b", size = 501045, upload-time = "2026-12-22T21:34:13.664Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/4c/bf943db875b576f26b3e8d323d27caf7e2e3a71dc5fc5797a5d55f45ed39/speasy_inventory_store-0.3.0-cp310-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:e276e51d738fcac786684b0822f0370162acbd17915bf5942de710f42599a0df", size = 1202679, upload-time = "2026-12-23T00:46:05.112Z" },
+    { url = "https://files.pythonhosted.org/packages/bf/f6/760b5a6fe65619f8eff83df0b422d3ce109d497c8716d32169c660abd450/speasy_inventory_store-0.3.0-cp310-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5f097e9839774331a6a564eb3e56ab2b976216154019823a2c4176d960cd310f", size = 650872, upload-time = "2026-12-23T00:46:06.809Z" },
+    { url = "https://files.pythonhosted.org/packages/5b/cc/09c65a37f43b6586eb970e2044f58ce53aea7c34d584a4400b15a1ad51b6/speasy_inventory_store-0.3.0-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:883a8cee3dc3fc53619adee55b8405d4e2746c4f123af762173570f150121745", size = 657941, upload-time = "2026-12-23T00:46:08.283Z" },
+    { url = "https://files.pythonhosted.org/packages/46/e4/7d1670d9213f22dad96fec1653eaa6aa392c5ad88059b2cbb46525ed29e5/speasy_inventory_store-0.3.0-cp310-abi3-win_amd64.whl", hash = "sha256:05aeeaee95064dbec993a35c5cbeaf358b729bf40676494df7374b091e69d992", size = 528128, upload-time = "2026-12-23T00:46:09.811Z" },
 ]
 
 [[package]]
