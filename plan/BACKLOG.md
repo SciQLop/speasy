@@ -48,6 +48,7 @@ Tracked items from the March 2026 project review. Check off items as they are co
 
 ### Security
 
+- [ ] **Safe extraction of the CDAWeb masters archive** — `cda/_inventory_builder/__init__.py` calls `tar.extractall` without a filter, so a tampered archive could write files outside its folder (CodeQL, high; seen on PR #465, already there before). Use `filter="data"` when Python has it, as `data_index/_archive.py` does, with a test on an archive holding a `../` path.
 - [ ] **Keyring integration for credentials** — AMDA username/password stored as plaintext in `~/.config/speasy/config.ini`. Consider `keyring` library or at minimum warn users.
 - [ ] **Atomic config writes** — `config/__init__.py` writes on every `ConfigEntry.set()`, risking corruption on concurrent access.
 
