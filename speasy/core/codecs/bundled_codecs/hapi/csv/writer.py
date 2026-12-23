@@ -7,7 +7,6 @@ from speasy.core.codecs.codec_interface import Buffer
 from speasy.core.typing import AnyDateTimeType
 import json
 import numpy as np
-import pandas as pds
 
 
 def _to_csv(hapi_file: HapiFile, dest: IO[bytes], headers: Optional[Dict[str, Any]]) -> bool:
@@ -27,6 +26,7 @@ def _to_csv(hapi_file: HapiFile, dest: IO[bytes], headers: Optional[Dict[str, An
             for i in range(vals.shape[1]):
                 data[f"{param.name}_{i}"] = vals[:, i]
 
+    import pandas as pds
     df = pds.DataFrame(data)
     # pandas writes NaN as an empty field by default, which HAPI clients can't parse as a double, and
     # without a float_format it writes the shortest repr that reads back to the same value

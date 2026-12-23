@@ -4,7 +4,6 @@ from datetime import datetime
 from sys import getsizeof
 from typing import Dict, List, Optional, Protocol, TypeVar, Union, Any
 
-import astropy.units
 import numpy as np
 
 from .time import make_utc_datetime64
@@ -283,6 +282,7 @@ class DataContainer(DataContainerProtocol['DataContainer']):
                              is_time_dependent=self.__is_time_dependent)
 
     def unit_applied(self, unit: str or None = None) -> "DataContainer":
+        import astropy.units
         try:
             u = astropy.units.Unit(unit or self.unit)
         except (ValueError, KeyError, TypeError):
