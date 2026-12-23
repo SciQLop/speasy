@@ -487,14 +487,37 @@ def test_a_provider_serves_views_and_a_refresh_replaces_them():
     assert out.returncode == 0, out.stderr
 
 
-@pytest.mark.parametrize("path, expected", [("root.", {"MMS", "cat"}), ("root.MMS.ds.", {"b", "start_date"}),
-                                            ("root.MMS.ds.b.un", {"units"})])
-def test_tab_completion(tree, path, expected, monkeypatch, tmp_path):
-    monkeypatch.setenv("IPYTHONDIR", str(tmp_path))  # not in the user's history
+def _completions(root, path, use_jedi):
     completer = pytest.importorskip("IPython.core.completer")
     from IPython.core.interactiveshell import InteractiveShell
-    shell = InteractiveShell(user_ns={"root": tree})
-    shell.Completer.use_jedi = True
+    shell = InteractiveShell(user_ns={"root": root})
+    shell.Completer.use_jedi = use_jedi
     with completer.provisionalcompleter():
-        found = {c.text.split(".")[-1] for c in shell.Completer.completions(path, len(path))}
-    assert expected <= found
+        return {c.text.split(".")[-1] for c in shell.Completer.completions(path, len(path))}
+
+
+@pytest.mark.parametrize("use_jedi", [True, False])
+@pytest.mark.parametrize("path, expected", [("root.", {"MMS", "cat"}), ("root.MMS.ds.", {"b", "start_date"}),
+                                            ("root.MMS.ds.b.un", {"units"})])
+def test_tab_completion(tree, path, expected, use_jedi, monkeypatch, tmp_path):
+    monkeypatch.setenv("IPYTHONDIR", str(tmp_path))  # not in the user's history
+    _completions(tree, "root.", use_jedi)
+    assert expected <= _completions(tree, path, use_jedi)
+
+
+def test_tab_completion_never_loads_a_lazy_node(monkeypatch, tmp_path):
+    monkeypatch.setenv("IPYTHONDIR", str(tmp_path))
+    pytest.importorskip("IPython.core.completer")
+    loaded = []
+
+    class LazyIndex(DatasetIndex):
+        def __getattr__(self, name):
+            if not name.startswith("_"):
+                loaded.append(name)
+            raise AttributeError(name)
+
+    root = native.editable(SpeasyIndex("root", "p", "root"))
+    root.lazy = LazyIndex("lazy", "p", "lazy")
+    assert "lazy" in dir(root) and "spz_uid" in dir(root.lazy)
+    _completions(root, "root.lazy.child.un", use_jedi=False)
+    assert loaded == []

@@ -9,6 +9,7 @@ A closed store never changes. The first write to one of its nodes gives it a rea
 on Python objects but stay in Python, C readers don't see them. Only import this module when the backend is native.
 """
 import copyreg
+import sys
 from collections.abc import MutableMapping
 from typing import Callable, Dict, Iterator, Optional, Sequence, Tuple, Union
 from weakref import WeakValueDictionary
@@ -334,11 +335,7 @@ class _ViewMixin:
         try:
             return tree.value(row, key)
         except KeyError:
-            pass
-        lazy = getattr(super(), "__getattr__", None)  # a lazy index loads, then looks again
-        if lazy is not None:
-            return lazy(key)
-        raise AttributeError(f"{type(self).__name__!r} object has no attribute {key!r}")
+            raise AttributeError(f"{type(self).__name__!r} object has no attribute {key!r}") from None
 
     def __setattr__(self, key, value):
         if key == "__dict__":
@@ -353,6 +350,7 @@ class _ViewMixin:
             raise AttributeError(key) from None
 
     def __dir__(self):
+        _let_ipython_complete(type(self))  # IPython may have been imported after the class was made
         return sorted({*super().__dir__(), *self.__dict__})
 
     def __reduce__(self):
@@ -386,15 +384,39 @@ class _ViewMixin:
         tree.fillings[row] = filling
 
 
+def _lazy_getattr(self, key):
+    """For the views of classes that have a __getattr__: a lazy index loads, then looks again."""
+    tree, row = self._spz_content()
+    try:
+        return tree.value(row, key)
+    except KeyError:
+        pass
+    return self._spz_class().__getattr__(self, key)
+
+
+def _let_ipython_complete(view_class: type) -> None:
+    """Without jedi, IPython only completes ``a.b.<tab>`` through classes that have no __getattr__ or that it trusts:
+    https://ipython.readthedocs.io/en/stable/config/options/terminal.html#configtrait-Completer.evaluation
+    Lazy classes are left out, as with Python objects: following their attributes would download. IPython also trusts
+    any class with the same __getattr__ function as a trusted one, hence _lazy_getattr."""
+    policies = getattr(sys.modules.get("IPython.core.guarded_eval"), "EVALUATION_POLICIES", {})
+    trusted = getattr(policies.get("limited"), "allowed_getattr", None)
+    if trusted is not None and view_class.__getattr__ is not _lazy_getattr:
+        trusted.add(view_class)
+
+
 _VIEW_CLASSES: Dict[type, type] = {}
 
 
 def _view_class(real: type) -> type:
     found = _VIEW_CLASSES.get(real)
     if found is None:
-        found = type(real.__name__, (_ViewMixin, real), {"__module__": real.__module__, "__doc__": real.__doc__,
-                                                         "__qualname__": real.__qualname__})
+        content = {"__module__": real.__module__, "__doc__": real.__doc__, "__qualname__": real.__qualname__}
+        if hasattr(real, "__getattr__"):
+            content["__getattr__"] = _lazy_getattr
+        found = type(real.__name__, (_ViewMixin, real), content)
         found = _VIEW_CLASSES.setdefault(real, found)
+        _let_ipython_complete(found)
     return found
 
 
