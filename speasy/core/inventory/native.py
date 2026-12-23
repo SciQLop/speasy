@@ -11,7 +11,7 @@ on Python objects but stay in Python, C readers don't see them. Only import this
 import copyreg
 import sys
 from collections.abc import MutableMapping
-from typing import Callable, Dict, Iterator, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Iterator, Optional, Sequence, Tuple
 from weakref import WeakValueDictionary
 
 from speasy_inventory_store import Inventory, NativeStore
@@ -33,7 +33,7 @@ class _Tree:
         self.native = native
         self.classes: Dict[str, type] = {}
         # One view per node, so that it is the same object on every access. While building, only as long as it is used.
-        self.views: Union[WeakValueDictionary, Dict[int, SpeasyIndex]] = WeakValueDictionary()
+        self.views: WeakValueDictionary | Dict[int, SpeasyIndex] = WeakValueDictionary()
         self.borrowed: Dict[int, dict] = {}  # while building: lists and dicts given out, which may change in place
         self.dicts: Dict[int, dict] = {}  # once closed: nodes written to
         self.fillings: Dict[int, "_Tree"] = {}  # lazy nodes that loaded: the root of that tree is their content

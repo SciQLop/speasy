@@ -4,7 +4,7 @@ Decided once, on first use: providers build their trees in one or the other when
 """
 import logging
 from functools import lru_cache
-from typing import Optional, Union
+from typing import Optional
 
 from speasy.config import inventories as inventories_cfg
 
@@ -49,7 +49,7 @@ def from_dict(content: dict) -> SpeasyIndex:
     return native.from_dict(content)
 
 
-def to_cache(root: SpeasyIndex) -> Union[SpeasyIndex, bytes]:
+def to_cache(root: SpeasyIndex) -> SpeasyIndex | bytes:
     if not is_native():
         return root
     from . import native
@@ -60,7 +60,7 @@ def to_cache(root: SpeasyIndex) -> Union[SpeasyIndex, bytes]:
         return root
 
 
-def from_cache(cached: Union[SpeasyIndex, bytes, None]) -> Optional[SpeasyIndex]:
+def from_cache(cached: SpeasyIndex | bytes | None) -> Optional[SpeasyIndex]:
     """None when it can't be read, e.g. saved by another version of the store: it must then be fetched again."""
     if cached is None or not is_native():
         return cached
