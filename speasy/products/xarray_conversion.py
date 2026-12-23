@@ -5,7 +5,6 @@ xarray is an optional dependency. Importing from xarray objects never imports it
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import numpy as np
-import pandas as pds
 
 from speasy.core.data_containers import DataContainer, VariableAxis, VariableTimeAxis
 
@@ -112,6 +111,7 @@ def to_dataarray(var: "SpeasyVariable"):
 
 
 def _time_dims(da) -> List[str]:
+    import pandas as pds
     return [d for d in da.dims if isinstance(da.indexes.get(d), pds.DatetimeIndex)]
 
 

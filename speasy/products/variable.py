@@ -3,10 +3,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Dict, Iterable, List, Optional, Any, Tuple, Union
 
-import astropy.table
-import astropy.units
 import numpy as np
-import pandas as pds
 
 from speasy.core.data_containers import (
     DataContainer,
@@ -21,6 +18,8 @@ from speasy.plotting import Plot
 from .base_product import SpeasyProduct
 
 if TYPE_CHECKING:
+    import astropy.table
+    import pandas as pds
     import xarray
 
 
@@ -104,7 +103,7 @@ class _DataFrameOrigin:
     time_meta: Dict = field(default_factory=dict)
 
 
-def _dataframe_origin(df: pds.DataFrame) -> _DataFrameOrigin:
+def _dataframe_origin(df: "pds.DataFrame") -> _DataFrameOrigin:
     origin = df.attrs.get("speasy")
     return origin if isinstance(origin, _DataFrameOrigin) else _DataFrameOrigin()
 
@@ -798,7 +797,7 @@ class SpeasyVariable(SpeasyProduct):
             axes=axes, values=values.unit_applied(unit), columns=columns
         )
 
-    def to_astropy_table(self) -> astropy.table.Table:
+    def to_astropy_table(self) -> "astropy.table.Table":
         """Convert the variable to an astropy.Table object.
 
         Parameters
@@ -816,6 +815,8 @@ class SpeasyVariable(SpeasyProduct):
         from_dataframe: builds a SpeasyVariable from a pandas DataFrame
         to_dataframe: exports a SpeasyVariable to a pandas DataFrame
         """
+        import astropy.table
+        import astropy.units
         try:
             units = astropy.units.Unit(self.meta["UNITS"])
         except (ValueError, KeyError):
@@ -824,7 +825,7 @@ class SpeasyVariable(SpeasyProduct):
         umap = {c: units for c in df.columns}
         return astropy.table.Table.from_pandas(df, units=umap, index=True)
 
-    def to_dataframe(self) -> pds.DataFrame:
+    def to_dataframe(self) -> "pds.DataFrame":
         """Convert the variable to a pandas.DataFrame object.
 
         Returns
@@ -837,6 +838,7 @@ class SpeasyVariable(SpeasyProduct):
         from_dataframe: builds a SpeasyVariable from a pandas DataFrame
         to_astropy_table: exports a SpeasyVariable to an astropy.Table object
         """
+        import pandas as pds
         self.__check_table_like()
         df = pds.DataFrame(
             index=self.time, data=self.values, columns=self.__columns, copy=True
@@ -857,7 +859,7 @@ class SpeasyVariable(SpeasyProduct):
                 f"for {shape[1]} columns. Name them first with variable.with_labels([...]).")
 
     @staticmethod
-    def from_dataframe(df: pds.DataFrame, meta: Optional[Dict[str, Any]] = None,
+    def from_dataframe(df: "pds.DataFrame", meta: Optional[Dict[str, Any]] = None,
                        name: Optional[str] = None) -> "SpeasyVariable":
         """Load from pandas.DataFrame object.
 
@@ -880,6 +882,7 @@ class SpeasyVariable(SpeasyProduct):
         to_dataframe: exports a SpeasyVariable to a pandas DataFrame
         to_astropy_table: exports a SpeasyVariable to an astropy.Table object
         """
+        import pandas as pds
         if isinstance(df.index, pds.DatetimeIndex):
             index = df.index if df.index.tz is None else df.index.tz_convert(None)
             time = index.values.astype("datetime64[ns]")
@@ -1268,7 +1271,7 @@ def from_dictionary(dictionary: Dict[str, object] or None) -> SpeasyVariable or 
     return SpeasyVariable.from_dictionary(dictionary)
 
 
-def from_dataframe(df: pds.DataFrame) -> SpeasyVariable:
+def from_dataframe(df: "pds.DataFrame") -> SpeasyVariable:
     """Convert a dataframe to SpeasyVariable.
 
     See Also
@@ -1278,7 +1281,7 @@ def from_dataframe(df: pds.DataFrame) -> SpeasyVariable:
     return SpeasyVariable.from_dataframe(df)
 
 
-def to_dataframe(var: SpeasyVariable) -> pds.DataFrame:
+def to_dataframe(var: SpeasyVariable) -> "pds.DataFrame":
     """Convert a :class:`~speasy.common.variable.SpeasyVariable` to pandas.DataFrame.
 
     See Also

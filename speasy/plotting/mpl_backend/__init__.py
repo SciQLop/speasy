@@ -1,11 +1,10 @@
-import matplotlib.pyplot as plt
-import matplotlib.colors as colors
 import numpy as np
 
 
 class Plot:
 
     def _get_ax(self, ax):
+        import matplotlib.pyplot as plt
         # ax handling taken from pandas source code here:
         # https://github.com/pandas-dev/pandas/blob/main/pandas/plotting/_matplotlib/__init__.py#L64
         if ax is None and len(plt.get_fignums()) > 0:
@@ -54,6 +53,7 @@ class Plot:
             vmin = scalable.min()
         if vmax is None:
             vmax = scalable.max()
+        from matplotlib import colors
         if logz:
             return colors.LogNorm(vmin=vmin, vmax=vmax)
         return colors.Normalize(vmin=vmin, vmax=vmax)

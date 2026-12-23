@@ -4,9 +4,11 @@
 from speasy.core.datetime_range import DateTimeRange
 from .base_product import SpeasyProduct
 from datetime import datetime
-from typing import List
+from typing import TYPE_CHECKING, List
 from speasy.core import all_of_type, html_repr, listify
-import pandas as pds
+
+if TYPE_CHECKING:
+    import pandas as pds
 
 
 def _all_are_events(event_list):
@@ -147,7 +149,7 @@ class Catalog(SpeasyProduct):
         """
         return self._events.pop(index)
 
-    def to_dataframe(self) -> pds.DataFrame:
+    def to_dataframe(self) -> "pds.DataFrame":
         columns = set()
         data = []
         for e in self:
@@ -157,6 +159,7 @@ class Catalog(SpeasyProduct):
             row = [e.start_time, e.stop_time] + [e.meta.get(column, None) for column in columns]
             data.append(row)
         columns = ['start_time', 'stop_time'] + columns
+        import pandas as pds
         return pds.DataFrame(columns=columns, data=data)
 
     def __repr__(self) -> str:
