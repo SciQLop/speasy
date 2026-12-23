@@ -1,5 +1,20 @@
 History
 
+Unreleased
+----------
+
+New features:
+
+* The inventory can be held by a native store instead of Python objects (#433). It is off by default: set
+  ``inventories.backend`` (or ``SPEASY_INVENTORIES_BACKEND``) to ``native``, after
+  ``pip install "speasy[native-inventory]"``. Providers then build their tree straight in the store, so Speasy starts
+  faster and takes less memory. Inventory nodes behave the same, writes included, and virtual products are in the store
+  too.
+
+Bug fixes:
+
+* Listing the products of a very deep inventory tree, or of one with a cycle, no longer fails.
+
 1.11.1 (unreleased)
 -------------------
 
@@ -26,21 +41,6 @@ Bug fixes:
 * Threads using a provider (e.g. ``spz.cda``) for the first time at the same moment no longer get ``None``, nor an
   empty or partial inventory: they wait until it has started. Refreshing an inventory no longer empties it meanwhile, and
   two refreshes can't run at the same time.
-
-Unreleased
-----------
-
-New features:
-
-* The inventory can be held by a native store instead of Python objects (#433). It is off by default: set
-  ``inventories.backend`` (or ``SPEASY_INVENTORIES_BACKEND``) to ``native``, after
-  ``pip install "speasy[native-inventory]"``. Providers then build their tree straight in the store, so Speasy starts
-  faster and takes less memory. Inventory nodes behave the same, writes included, and virtual products are in the store
-  too.
-
-Bug fixes:
-
-* Listing the products of a very deep inventory tree, or of one with a cycle, no longer fails.
 
 1.11.0 (2026-12-21)
 -------------------
