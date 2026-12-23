@@ -43,7 +43,8 @@ def test_products_are_listed_in_tree_order_and_the_last_of_a_uid_wins():
         for uid in (f"{folder}1", "shared", f"{folder}2"):
             make_inventory_node(parent, ParameterIndex, uid, "p", uid)
     parameters = listed(root).parameters
-    assert list(parameters) == ["x1", "shared", "x2", "y1", "y2"] and parameters["shared"] is root.y.shared
+    assert list(parameters) == ["x1", "shared", "x2", "y1", "y2"]
+    assert parameters["shared"] is root.y.shared
 
 
 def sciqlop_register_nodes(self, node):
@@ -70,5 +71,6 @@ def test_released_sciqlop_versions_can_still_list_products(monkeypatch, backend)
         root = native.mount(root, "test_provider")
         root.ds.mine = 1  # a tree written to is listed by visiting its nodes
     flat = listed(root)
-    assert set(flat.parameters) == {"ds/b"} and set(flat.datasets) == {"ds", "hapi"}
+    assert set(flat.parameters) == {"ds/b"}
+    assert set(flat.datasets) == {"ds", "hapi"}
     assert flat.datasets["ds"] is root.ds
