@@ -1,7 +1,7 @@
 History
 
-Unreleased
-----------
+1.12.0 (2026-12-26)
+-------------------
 
 New features:
 
@@ -18,13 +18,11 @@ Improvements:
 
 Bug fixes:
 
+* CDAWeb: about 550 products were missing, e.g. ``cda/WI_ELSP_3DP/FLUX`` (Wind), ``cda/AC_K0_MFI/BGSEc`` (ACE), GOES
+  ephemeris and Polar PWI, and 60 others had the description or units of another variable. Their CDF files hold two
+  kinds of variables, whose attributes were mixed up. Inventories loaded from the proxy are fixed once the proxy is
+  updated.
 * Listing the products of a very deep inventory tree, or of one with a cycle, no longer fails.
-
-1.11.1 (unreleased)
--------------------
-
-Bug fixes:
-
 * Reading cached data no longer takes the cache's write lock, which all processes share. One slow reader, e.g. on a
   saturated disk, could block every other process until their requests failed with "database is locked". Only the
   fragments to download are now locked, in one short transaction.
@@ -49,8 +47,14 @@ Bug fixes:
 * Several processes can start on the same cache folder at the same time. One of them could delete a healthy cache that
   the others were using, or empty a new one they had just written to; on Windows it could fail with an access error.
   Speasy no longer deletes a cache it can't open: it runs without it, and a warning says how to fix it.
-* pysciqlop-cache 0.5.0 or later: it fixes data loss, deadlocks and long waits when several processes share the cache,
-  and a damaged cache starts again empty without disturbing the processes that use it.
+
+Dependencies:
+
+* pysciqlop-cache 0.5.1 or later: it fixes data loss, deadlocks and long waits when several processes share the cache,
+  and a damaged cache starts again empty without disturbing the processes that use it. Its write-ahead log stays small
+  when several processes write nonstop.
+* pycdfpp 0.21.0 or later: it reads the attributes of the CDAWeb products above right, and a damaged CDF file gives an
+  error instead of wrong values or a crash.
 
 1.11.0 (2026-12-21)
 -------------------
