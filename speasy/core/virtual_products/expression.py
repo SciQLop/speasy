@@ -89,6 +89,8 @@ class Op(CallableExpression):
         if self.ufunc in _CALL_NAMES:
             (operand,) = self.operands
             return f"{_CALL_NAMES[self.ufunc]}({operand!r})"
+        if self.ufunc not in _PRECEDENCE_LEVEL:
+            return f"{self.ufunc.__name__}({', '.join(map(repr, self.operands))})"
         precedence = _PRECEDENCE_LEVEL[self.ufunc]
         if self.ufunc in _PREFIX_SYMBOLS:
             (operand,) = self.operands
@@ -138,10 +140,15 @@ def _as_node(operand):
 
 
 def make_op(ufunc, *operands):
-    """Op applying ufunc to its operands, or NotImplemented if one of them is not supported."""
+    """Op applying ufunc to its operands, or NotImplemented if one of them is not supported.
+
+    Raises TypeError if all the operands are constants: there is no product to compute them from.
+    """
     nodes = tuple(_as_node(operand) for operand in operands)
     if any(node is None for node in nodes):
         return NotImplemented
+    if all(isinstance(node, Const) for node in nodes):
+        raise TypeError(f"{Op(ufunc, nodes)!r} has no product: an expression needs at least one")
     return Op(ufunc, nodes)
 
 
@@ -153,16 +160,32 @@ def parse_dt(dt):
     return pds.Timedelta(dt).to_timedelta64()
 
 
+def _as_product_node(operand, directive):
+    """Wrap one operand of a directive into a node, refusing what has no time axis."""
+    node = _as_node(operand)
+    if node is None or isinstance(node, Const):
+        raise TypeError(f"{directive}: expected a product or an expression such as 10 * B, got {operand!r}")
+    return node
+
+
+def _as_product_nodes(products, directive):
+    """Wrap each product of a directive into a node, refusing a single product given without a list."""
+    # Iterating over a parameter gives its components, and over a string its characters.
+    if _as_node(products) is not None:
+        raise TypeError(f"{directive}: expected a list of products, got {products!r}; use [product] for a single one")
+    return [_as_product_node(product, directive) for product in products]
+
+
 def resample(products, dt):
-    """One Resample node per product, all with the same time step."""
+    """One Resample node per product of the list, all with the same time step."""
     step = parse_dt(dt)
-    return [Resample(_as_node(product), step) for product in products]
+    return [Resample(node, step) for node in _as_product_nodes(products, "resample")]
 
 
 def interpolate(ref, products):
-    """One Interpolate node per product, all on the time axis of ref."""
-    reference = _as_node(ref)
-    return [Interpolate(_as_node(product), reference) for product in products]
+    """One Interpolate node per product of the list, all on the time axis of ref."""
+    reference = _as_product_node(ref, "interpolate")
+    return [Interpolate(node, reference) for node in _as_product_nodes(products, "interpolate")]
 
 
 def _leaf_key(index):

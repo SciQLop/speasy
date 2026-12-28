@@ -11,7 +11,7 @@ import speasy as spz
 from speasy.core.inventory.indexes import ComponentIndex, ParameterIndex
 from speasy.virtual_products import interpolate, register_virtual_product, resample
 from speasy.core.virtual_products.expression import (Const, Interpolate, Leaf, Op, Resample, TimeAxisMismatch,
-                                                      collect, evaluate, fetch, parse_dt, walk)
+                                                      collect, evaluate, fetch, make_op, parse_dt, walk)
 from speasy.products.variable import DataContainer, SpeasyVariable, VariableAxis, VariableTimeAxis
 from speasy.signal import resampling
 from tests.test_virtual_products import _reset_registry, _mag_divided_offset
@@ -134,6 +134,49 @@ class TestRepr(unittest.TestCase):
         for op, expected in cases:
             with self.subTest(expected=expected):
                 self.assertEqual(repr(op), expected)
+
+    def test_a_ufunc_without_operator_is_written_as_a_call(self):
+        b = ParameterIndex(name="b", provider="cda", uid="b")
+        self.assertEqual(repr(make_op(np.sin, b)), "sin(cda/b)")
+        self.assertEqual(repr(2 * make_op(np.arctan2, b, b + 1)), "2 * arctan2(cda/b, cda/b + 1)")
+
+
+@ddt
+class TestRejectedAtConstruction(unittest.TestCase):
+    """Non regression tests for https://github.com/SciQLop/speasy/issues/468"""
+
+    def setUp(self):
+        self.b = ParameterIndex(name="b", provider="cda", uid="b")
+        self.b.bx = ComponentIndex(name="bx", provider="cda", uid="b/bx")
+
+    @data(10, 1.5, None, np.arange(3))
+    def test_operand_that_is_not_a_product(self, operand):
+        with self.assertRaisesRegex(TypeError, "resample: expected a product"):
+            resample([self.b, operand], "1s")
+        with self.assertRaisesRegex(TypeError, "interpolate: expected a product"):
+            interpolate(self.b, [operand])
+
+    @data(10, None, [])
+    def test_reference_that_is_not_a_product(self, reference):
+        with self.assertRaisesRegex(TypeError, "interpolate: expected a product"):
+            interpolate(reference, [self.b])
+
+    def test_single_product_instead_of_a_list(self):
+        for product in (self.b, self.b.bx, "cda/b", 10 * self.b):
+            with self.subTest(product=product):
+                with self.assertRaisesRegex(TypeError, "resample: expected a list of products"):
+                    resample(product, "1s")
+                with self.assertRaisesRegex(TypeError, "interpolate: expected a list of products"):
+                    interpolate(self.b, product)
+
+    def test_any_iterable_of_products_is_accepted(self):
+        for products in ((self.b, "cda/n"), iter([self.b, "cda/n"])):
+            self.assertEqual([repr(node) for node in resample(products, "1s")],
+                             ["resample(cda/b, 1s)", "resample(cda/n, 1s)"])
+
+    def test_operation_on_constants_only(self):
+        with self.assertRaisesRegex(TypeError, r"1 \+ 2 has no product"):
+            make_op(np.add, 1, 2)
 
 
 _OPERATORS = ((operator.add, np.add), (operator.sub, np.subtract),
