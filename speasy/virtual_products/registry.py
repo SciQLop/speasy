@@ -141,7 +141,9 @@ def _register_locked(product_uid: str, callback: Callable, meta: Optional[dict],
     *folders, leaf = [fix_name(seg) for seg in product_uid.split('/')]
     parent = _root
     for name in folders:
+        _check_not_metadata(parent, name, product_uid)
         parent = make_inventory_node(parent, SpeasyIndex, name, 'virtual', name)
+    _check_not_metadata(parent, leaf, product_uid)
     existing = parent.__dict__.get(leaf)
     if isinstance(existing, VirtualProduct) and existing.spz_uid() != product_uid:
         warnings.warn(f"'virtual/{product_uid}' and 'virtual/{existing.spz_uid()}' share the tree name "
@@ -155,6 +157,13 @@ def _register_locked(product_uid: str, callback: Callable, meta: Optional[dict],
         from ..core.inventory.native import add_virtual_product
         add_virtual_product(['virtual', *folders, leaf], node)
     return node
+
+
+def _check_not_metadata(parent: SpeasyIndex, name: str, product_uid: str):
+    """Refuse a tree name already used by a meta key: both are attributes of the parent node."""
+    if name in parent.__dict__ and not isinstance(parent.__dict__[name], SpeasyIndex):
+        raise ValueError(f"Can't register 'virtual/{product_uid}': '{name}' is already a meta key of "
+                         f"'virtual/{parent.spz_uid()}'; rename one of them")
 
 
 def _as_callback(product: Callable | Node, name: str) -> Callable:
@@ -184,6 +193,7 @@ def register_virtual_product(path: str, *args: Callable | Node, meta: Optional[d
     - @register_virtual_product(path) does the same as a decorator.
     The tree leaf stays callable and can be passed straight to speasy.get_data().
     meta, if given, becomes attributes of the tree leaf: meta={"units": "nT"} gives leaf.units.
+    A product can't then be registered under this leaf with the name of one of these attributes.
     labels, if given, overrides the column names of the returned SpeasyVariable.
     """
     uid = _path_to_uid(path)

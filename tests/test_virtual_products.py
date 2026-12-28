@@ -235,6 +235,16 @@ class VirtualProductRegistration(unittest.TestCase):
         register_virtual_product("virtual/plasma/beta", _hourly_ramp, meta={"units": "nT"})
         self.assertEqual(spz.inventories.tree.virtual.plasma.beta.units, "nT")
 
+    def test_path_through_a_meta_key_is_rejected(self):
+        # Non regression test for https://github.com/SciQLop/speasy/issues/468
+        leaf = register_virtual_product("virtual/x/leaf", _hourly_ramp, meta={"sub": 1})
+        for path in ("virtual/x/leaf/sub/deep", "virtual/x/leaf/sub"):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, "'sub' is already a meta key of 'virtual/x/leaf'"):
+                    register_virtual_product(path, _hourly_ramp)
+        self.assertEqual(leaf.sub, 1)
+        self.assertIs(register_virtual_product("virtual/x/leaf/other", _hourly_ramp), leaf.other)
+
     def test_decorator_form_sets_meta_on_the_tree_leaf(self):
         @register_virtual_product("virtual/plasma/beta", meta={"units": "nT"})
         def beta(start_time, stop_time):
