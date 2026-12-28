@@ -15,9 +15,16 @@ Improvements:
 
 * ``import speasy`` is about 4 times faster and takes 58 MB instead of 147 MB: matplotlib, pandas, astropy and netCDF4
   are now loaded on first use only.
+* ``speasy.virtual_products.resample`` and ``interpolate`` accept a single product, e.g. ``resample(B, "1s")``, and then
+  return a single expression with all its components. Before, it was split without a word into one expression per
+  component; ``resample(list(B), "1s")`` still does that.
+* Virtual products: a constant given to ``resample`` or ``interpolate``, an operation without any product, and a path or
+  a ``meta`` key that is already taken or reserved now fail at once, with an error that says what to change (#468).
 
 Bug fixes:
 
+* Virtual products: registering ``virtual/x`` after ``virtual/x/y``, or registering it again, no longer removes
+  ``virtual/x/y`` from the inventory tree (#468).
 * CDAWeb: about 550 products were missing, e.g. ``cda/WI_ELSP_3DP/FLUX`` (Wind), ``cda/AC_K0_MFI/BGSEc`` (ACE), GOES
   ephemeris and Polar PWI, and 60 others had the description or units of another variable. Their CDF files hold two
   kinds of variables, whose attributes were mixed up. Inventories loaded from the proxy are fixed once the proxy is

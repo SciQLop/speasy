@@ -4,7 +4,7 @@ import difflib
 import functools
 import threading
 import warnings
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 from speasy.config import core as cfg
 import appdirs
 
@@ -130,6 +130,17 @@ def _register(product_uid: str, callback: Callable, meta: Optional[dict] = None,
 
 def _register_locked(product_uid: str, callback: Callable, meta: Optional[dict],
                      labels: Optional[list]) -> VirtualProduct:
+    *folders, leaf = [fix_name(seg) for seg in product_uid.split('/')]
+    _check_not_reserved((*folders, leaf, *(meta or {})), product_uid)
+    parent = _root
+    for name in folders:
+        _check_not_metadata(parent, name, product_uid)
+        parent = make_inventory_node(parent, SpeasyIndex, name, 'virtual', name)
+    _check_not_metadata(parent, leaf, product_uid)
+    existing = parent.__dict__.get(leaf)
+    children = _children(existing)
+    _check_not_children(children, meta or {}, product_uid)
+
     previous = _flat_inventory.parameters.get(product_uid)
     if previous is not None:
         previous = previous.__spz_callback__
@@ -137,21 +148,14 @@ def _register_locked(product_uid: str, callback: Callable, meta: Optional[dict],
                       f"{getattr(previous, '__qualname__', previous)} is replaced by "
                       f"{getattr(callback, '__qualname__', callback)}",
                       stacklevel=4)
-
-    *folders, leaf = [fix_name(seg) for seg in product_uid.split('/')]
-    parent = _root
-    for name in folders:
-        _check_not_metadata(parent, name, product_uid)
-        parent = make_inventory_node(parent, SpeasyIndex, name, 'virtual', name)
-    _check_not_metadata(parent, leaf, product_uid)
-    existing = parent.__dict__.get(leaf)
     if isinstance(existing, VirtualProduct) and existing.spz_uid() != product_uid:
         warnings.warn(f"'virtual/{product_uid}' and 'virtual/{existing.spz_uid()}' share the tree name "
                       f"'{leaf}': the tree now shows 'virtual/{product_uid}' only",
                       stacklevel=4)
-    node = make_inventory_node(parent, VirtualProduct, leaf, 'virtual', product_uid,
-                               extra_args={"callback": callback, "labels": labels},
-                               force=True, **(meta or {}))
+    node = VirtualProduct(name=leaf, provider='virtual', uid=product_uid, callback=callback,
+                          meta=dict(meta or {}), labels=labels)
+    node.__dict__.update(children)  # before the node is in the tree, where other threads read it
+    parent.__dict__[leaf] = node
     _flat_inventory.parameters[product_uid] = node
     if is_native():
         from ..core.inventory.native import add_virtual_product
@@ -159,9 +163,35 @@ def _register_locked(product_uid: str, callback: Callable, meta: Optional[dict],
     return node
 
 
+def _children(node: Optional[SpeasyIndex]) -> dict:
+    """The products and folders below a node of the tree, by name, without the products given as its meta."""
+    if node is None:
+        return {}
+    return {name: child for name, child in vars(node).items() if not _is_metadata(node, name)}
+
+
+def _is_metadata(node: SpeasyIndex, name: str) -> bool:
+    """True for an attribute that is not a product or a folder below node; a meta value can be a product too."""
+    return name in getattr(node, '__spz_meta__', {}) or not isinstance(vars(node)[name], SpeasyIndex)
+
+
+def _check_not_reserved(names: Iterable[str], product_uid: str):
+    """Refuse the names of the attributes and methods every inventory node has, e.g. spz_uid."""
+    for name in names:
+        if name.startswith('__spz_') or (name.startswith('spz_') and hasattr(VirtualProduct, name)):
+            raise ValueError(f"Can't register 'virtual/{product_uid}': '{name}' is reserved by speasy; rename it")
+
+
+def _check_not_children(children: dict, meta: dict, product_uid: str):
+    """Refuse a meta key already used by a product or a folder below: both are attributes of the same node."""
+    for name in children.keys() & meta.keys():
+        raise ValueError(f"Can't register 'virtual/{product_uid}': its meta key '{name}' is already the name of "
+                         f"'virtual/{product_uid}/{name}'; rename one of them")
+
+
 def _check_not_metadata(parent: SpeasyIndex, name: str, product_uid: str):
     """Refuse a tree name already used by a meta key: both are attributes of the parent node."""
-    if name in parent.__dict__ and not isinstance(parent.__dict__[name], SpeasyIndex):
+    if name in parent.__dict__ and _is_metadata(parent, name):
         raise ValueError(f"Can't register 'virtual/{product_uid}': '{name}' is already a meta key of "
                          f"'virtual/{parent.spz_uid()}'; rename one of them")
 
@@ -193,7 +223,7 @@ def register_virtual_product(path: str, *args: Callable | Node, meta: Optional[d
     - @register_virtual_product(path) does the same as a decorator.
     The tree leaf stays callable and can be passed straight to speasy.get_data().
     meta, if given, becomes attributes of the tree leaf: meta={"units": "nT"} gives leaf.units.
-    A product can't then be registered under this leaf with the name of one of these attributes.
+    A product under this leaf can't have the name of one of these attributes.
     labels, if given, overrides the column names of the returned SpeasyVariable.
     """
     uid = _path_to_uid(path)
