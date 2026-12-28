@@ -245,6 +245,44 @@ class VirtualProductRegistration(unittest.TestCase):
         self.assertEqual(leaf.sub, 1)
         self.assertIs(register_virtual_product("virtual/x/leaf/other", _hourly_ramp), leaf.other)
 
+    def test_names_used_by_speasy_are_rejected(self):
+        for path, meta in (("virtual/x/__spz_uid__/a", None), ("virtual/x/spz_uid", None),
+                           ("virtual/x/leaf", {"spz_uid": 1}), ("virtual/x/leaf", {"__spz_name__": "a"})):
+            with self.subTest(path=path, meta=meta):
+                with self.assertRaisesRegex(ValueError, "spz_.*' is reserved by speasy"):
+                    register_virtual_product(path, _hourly_ramp, meta=meta)
+        self.assertEqual(spz.inventories.flat_inventories.virtual.parameters, {})
+        self.assertEqual(register_virtual_product("virtual/x/spz_data", _hourly_ramp).spz_uid(), "x/spz_data")
+
+    def test_products_under_a_path_stay_when_it_becomes_a_product(self):
+        deep = register_virtual_product("virtual/x/leaf/sub/deep", _hourly_ramp)
+        for meta in ({"units": "nT"}, None):  # None: registered again
+            leaf = register_virtual_product("virtual/x/leaf", _hourly_ramp, meta=meta)
+            self.assertIs(spz.inventories.tree.virtual.x.leaf, leaf)
+            self.assertIs(leaf.sub.deep, deep)
+            self.assertNotIn("SUB", spz.get_data(leaf, _START, _STOP).meta)
+        self.assertFalse(hasattr(leaf, "units"))
+
+    def test_a_product_given_as_meta_is_not_a_product_below(self):
+        b, n = (ParameterIndex(name=name, provider="cda", uid=name) for name in "bn")
+        register_virtual_product("virtual/x/leaf", _hourly_ramp, meta={"source": b})
+        for path in ("virtual/x/leaf/source", "virtual/x/leaf/source/deep"):
+            with self.assertRaisesRegex(ValueError, "'source' is already a meta key of 'virtual/x/leaf'"):
+                register_virtual_product(path, _hourly_ramp)
+        self.assertFalse(hasattr(b, "deep"))
+        self.assertIs(register_virtual_product("virtual/x/leaf", _hourly_ramp, meta={"source": n}).source, n)
+        self.assertFalse(hasattr(register_virtual_product("virtual/x/leaf", _hourly_ramp), "source"))
+
+    def test_meta_key_named_like_a_product_below_is_rejected(self):
+        first = register_virtual_product("virtual/x/leaf", _hourly_ramp)
+        deep = register_virtual_product("virtual/x/leaf/sub/deep", _hourly_ramp)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # nothing is replaced, so no warning may say so
+            with self.assertRaisesRegex(ValueError, "meta key 'sub' is already the name of"):
+                register_virtual_product("virtual/x/leaf", _hourly_ramp, meta={"sub": 1})
+        self.assertIs(spz.inventories.tree.virtual.x.leaf, first)
+        self.assertIs(first.sub.deep, deep)
+
     def test_decorator_form_sets_meta_on_the_tree_leaf(self):
         @register_virtual_product("virtual/plasma/beta", meta={"units": "nT"})
         def beta(start_time, stop_time):

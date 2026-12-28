@@ -44,10 +44,11 @@ such as ``"1s"`` or ``"100ms"``, or a ``numpy.timedelta64``:
 :func:`speasy.virtual_products.interpolate` puts products on the time axis of a
 reference product instead:
 
-    >>> [n_on_b] = interpolate(B, [N])
+    >>> n_on_b = interpolate(B, N)
 
-Both return a list with one element per product to align, usable in an expression:
-the reference of ``interpolate`` gets no element. Both are limited to 1-D and 2-D
+Both take a single product and return one expression, or a list of products and
+return a list with one expression per product. All the components of a product are
+kept: ``resample(B, "1s")`` has the same columns as ``B``. Both are limited to 1-D and 2-D
 products: requesting an expression that aligns a spectrogram raises a ``ValueError``.
 
 Computing an expression directly

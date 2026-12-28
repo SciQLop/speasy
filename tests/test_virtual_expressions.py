@@ -161,13 +161,19 @@ class TestRejectedAtConstruction(unittest.TestCase):
         with self.assertRaisesRegex(TypeError, "interpolate: expected a product"):
             interpolate(reference, [self.b])
 
-    def test_single_product_instead_of_a_list(self):
-        for product in (self.b, self.b.bx, "cda/b", 10 * self.b):
-            with self.subTest(product=product):
-                with self.assertRaisesRegex(TypeError, "resample: expected a list of products"):
-                    resample(product, "1s")
-                with self.assertRaisesRegex(TypeError, "interpolate: expected a list of products"):
-                    interpolate(self.b, product)
+    @data(10, None)
+    def test_neither_a_product_nor_a_list(self, products):
+        with self.assertRaisesRegex(TypeError, "resample: expected a product"):
+            resample(products, "1s")
+        with self.assertRaisesRegex(TypeError, "interpolate: expected a product"):
+            interpolate(self.b, products)
+
+    def test_single_product_gives_a_single_expression(self):
+        for product, name in ((self.b, "cda/b"), (self.b.bx, "cda/b/bx"), ("cda/b", "cda/b"),
+                              (10 * self.b, "10 * cda/b")):
+            with self.subTest(product=name):
+                self.assertEqual(repr(resample(product, "1s")), f"resample({name}, 1s)")
+                self.assertEqual(repr(interpolate("cda/n", product)), f"interpolate(cda/n, {name})")
 
     def test_any_iterable_of_products_is_accepted(self):
         for products in ((self.b, "cda/n"), iter([self.b, "cda/n"])):
@@ -177,6 +183,12 @@ class TestRejectedAtConstruction(unittest.TestCase):
     def test_operation_on_constants_only(self):
         with self.assertRaisesRegex(TypeError, r"1 \+ 2 has no product"):
             make_op(np.add, 1, 2)
+
+    @data((np.add, 1), (np.add, 3), (np.sin, 2))
+    @unpack
+    def test_wrong_number_of_operands(self, ufunc, count):
+        with self.assertRaisesRegex(TypeError, f"{ufunc.__name__} takes {ufunc.nin} operand.*got {count}"):
+            make_op(ufunc, *[self.b] * count)
 
 
 _OPERATORS = ((operator.add, np.add), (operator.sub, np.subtract),
@@ -430,6 +442,22 @@ class TestEvaluate(unittest.TestCase):
         with mock.patch("speasy.get_data", return_value=[b]):
             result = evaluate(10 * self.index, "2016-10-10", "2016-10-11")
         self.assertEqual(result.name, "10 * cda/mms1_fgm_b_gse_srvy_l2")
+
+    def test_a_ufunc_without_operator(self):
+        b = _make_variable([0, 1, 2])
+        with mock.patch("speasy.get_data", return_value=[b]):
+            result = evaluate(make_op(np.sin, self.index), "2016-10-10", "2016-10-11")
+        np.testing.assert_allclose(result.values, np.sin([[0.], [1.], [2.]]))
+        self.assertEqual(result.name, "sin(cda/mms1_fgm_b_gse_srvy_l2)")
+        self.assertNotIn("UNITS", result.meta)
+
+    def test_a_single_product_keeps_all_its_components(self):
+        b = _make_variable([[1, 10, 100], [3, 30, 300], [5, 50, 500]])
+        for name in ("bx", "by", "bz"):
+            setattr(self.index, name, ComponentIndex(name=name, provider="cda", uid=f"b/{name}"))
+        with mock.patch("speasy.get_data", return_value=[b]):
+            result = evaluate(resample(self.index, "30min"), "2016-10-10", "2016-10-10T02:00")
+        np.testing.assert_allclose(result.values, [[1, 10, 100], [2, 20, 200], [3, 30, 300], [4, 40, 400]])
 
     def test_a_product_without_data_gives_none(self):
         with mock.patch("speasy.get_data", return_value=[None]):

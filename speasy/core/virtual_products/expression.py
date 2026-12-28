@@ -1,4 +1,5 @@
 """Expression nodes: virtual products built from arithmetic on inventory nodes."""
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Tuple, Union
 
@@ -144,6 +145,8 @@ def make_op(ufunc, *operands):
 
     Raises TypeError if all the operands are constants: there is no product to compute them from.
     """
+    if len(operands) != ufunc.nin:
+        raise TypeError(f"{ufunc.__name__} takes {ufunc.nin} operand(s), got {len(operands)}")
     nodes = tuple(_as_node(operand) for operand in operands)
     if any(node is None for node in nodes):
         return NotImplemented
@@ -168,24 +171,30 @@ def _as_product_node(operand, directive):
     return node
 
 
-def _as_product_nodes(products, directive):
-    """Wrap each product of a directive into a node, refusing a single product given without a list."""
-    # Iterating over a parameter gives its components, and over a string its characters.
-    if _as_node(products) is not None:
-        raise TypeError(f"{directive}: expected a list of products, got {products!r}; use [product] for a single one")
-    return [_as_product_node(product, directive) for product in products]
+def _align(products, directive, build):
+    """build(node) for a single product, or the list of build(node) for several ones."""
+    # Asked first: iterating over a parameter gives its components, and over a string its characters.
+    if _as_node(products) is not None or not isinstance(products, Iterable):
+        return build(_as_product_node(products, directive))
+    return [build(_as_product_node(product, directive)) for product in products]
 
 
 def resample(products, dt):
-    """One Resample node per product of the list, all with the same time step."""
+    """Put a product, or each product of a list, on a regular time grid of step dt.
+
+    A single product, whatever its number of components, gives one expression; a list gives a list.
+    """
     step = parse_dt(dt)
-    return [Resample(node, step) for node in _as_product_nodes(products, "resample")]
+    return _align(products, "resample", lambda node: Resample(node, step))
 
 
 def interpolate(ref, products):
-    """One Interpolate node per product of the list, all on the time axis of ref."""
+    """Put a product, or each product of a list, on the time axis of ref.
+
+    A single product, whatever its number of components, gives one expression; a list gives a list.
+    """
     reference = _as_product_node(ref, "interpolate")
-    return [Interpolate(node, reference) for node in _as_product_nodes(products, "interpolate")]
+    return _align(products, "interpolate", lambda node: Interpolate(node, reference))
 
 
 def _leaf_key(index):
@@ -289,10 +298,9 @@ _UNIT_PRESERVING_UFUNCS = (np.add, np.subtract, np.negative, np.absolute)
 
 def _is_scaling(node):
     """True for 10 * B, B * 10 or B / 10: a constant factor leaves the unit unchanged."""
-    left, right = node.operands
     if node.ufunc is np.multiply:
-        return isinstance(left, Const) or isinstance(right, Const)
-    return node.ufunc is np.divide and isinstance(right, Const)
+        return any(isinstance(operand, Const) for operand in node.operands)
+    return node.ufunc is np.divide and isinstance(node.operands[1], Const)
 
 
 def _units(node, data):
