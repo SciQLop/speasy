@@ -203,6 +203,42 @@ class TestSavingSeveralVariables(unittest.TestCase):
 
 
 @ddt
+class TestISTPPointerAttributes(unittest.TestCase):
+    """Issue #334: a pointer can hold a name or the values read from its target."""
+
+    @staticmethod
+    def _flux(meta, columns):
+        """Make a three-record spectrum without reading a source file."""
+        from speasy.core.data_containers import VariableAxis
+
+        time = np.datetime64("2020-01-01", "ns") + np.arange(3) * np.timedelta64(1, "s")
+        return SpeasyVariable(
+            axes=[VariableTimeAxis(values=time), VariableAxis(name="energy", values=np.arange(2.))],
+            values=DataContainer(np.arange(6.).reshape(3, 2), name="flux", is_time_dependent=True, meta=meta),
+            columns=columns)
+
+    @data("cdf", "nc")
+    def test_dangling_pointer_keeps_its_name(self, codec_id):
+        codec = get_codec(codec_id)
+        v = self._flux({"VAR_TYPE": "data", "FLUX_PTR": "Electron_Flux_ChanE"}, ["a", "b"])
+        raw = bytes(codec.save_variables([v]))
+        back = codec.load_variable("flux", file=raw, disable_cache=True)
+        self.assertEqual(back.meta["FLUX_PTR"], "Electron_Flux_ChanE")
+        self.assertEqual(v.meta, {"VAR_TYPE": "data", "FLUX_PTR": "Electron_Flux_ChanE"})
+        np.testing.assert_array_equal(back.values, v.values)
+
+    @data("cdf", "nc")
+    def test_pointed_labels_survive_without_column_defaults(self, codec_id):
+        codec = get_codec(codec_id)
+        v = self._flux({"VAR_TYPE": "data", "DISPLAY_TYPE": "spectrogram", "LABL_PTR_1": ["W00", "W01"]}, [])
+        raw = bytes(codec.save_variables([v]))
+        back = codec.load_variable("flux", file=raw, disable_cache=True)
+        self.assertEqual(back.columns, ["W00", "W01"])
+        self.assertEqual(v.meta["LABL_PTR_1"], ["W00", "W01"])
+        np.testing.assert_array_equal(back.values, v.values)
+
+
+@ddt
 class TestCDFWriterPtrAttributes(unittest.TestCase):
 
     @data(
