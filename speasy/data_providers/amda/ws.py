@@ -4,7 +4,7 @@ import json
 import logging
 import warnings
 import os
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
 
 from ...config import amda as amda_cfg
@@ -43,9 +43,21 @@ amda_name_mapping = {
 }
 
 AMDA_MIN_PROXY_VERSION = Version("0.12.0")
+AMDA_OBS_TREE_LIFETIME = timedelta(days=1)
 # Up to 1.8.6 a fragment past a dataset's coverage end was cached as final, and AMDA appends data without
 # changing lastModificationDate (our cache version), so those empty fragments never refreshed.
 AMDA_DISCARD_RULES = ((1_008_007, _is_empty),)
+
+
+def _may_have_new_data(provider, product, coverage, requested):
+    """AMDA can append public data before the cached observation tree expires."""
+    now = datetime.now(timezone.utc)
+    if not now - AMDA_OBS_TREE_LIFETIME <= coverage.stop_time < requested.start_time <= now:
+        return False
+    if provider.is_private_parameter(product):
+        return False
+    dataset = provider.find_parent_dataset(product)
+    return bool(dataset) and not hasattr(provider.flat_inventory.datasets[dataset], "timeRestriction")
 
 
 def _amda_arguments_to_dict(index):
@@ -325,7 +337,7 @@ class AmdaWebservice(ImpexProvider):
         PROXY_ALLOWED_KWARGS + CACHE_ALLOWED_KWARGS + GET_DATA_ALLOWED_KWARGS +
         ['output_format', 'restricted_period', 'product_inputs'])
     @EnsureUTCDateTime()
-    @ParameterRangeCheck()
+    @ParameterRangeCheck(may_have_new_data=_may_have_new_data)
     @Cacheable(prefix=amda_provider_name, version=product_version, fragment_hours=lambda x: 12,
                entry_name=_amda_cache_entry_name, discard_rules=AMDA_DISCARD_RULES)
     @Proxyfiable(GetProduct, _amda_get_proxy_parameter_args, min_version=AMDA_MIN_PROXY_VERSION)
@@ -369,7 +381,7 @@ class AmdaWebservice(ImpexProvider):
         return super()._get_parameter(product, start_time, stop_time, extra_http_headers=extra_http_headers,
                                       output_format=output_format, restricted_period=restricted_period, **kwargs)
 
-    @CacheCall(cache_retention=24 * 60 * 60, is_pure=True)
+    @CacheCall(cache_retention=AMDA_OBS_TREE_LIFETIME, is_pure=True)
     def _get_obs_data_tree(self) -> str or None:
         return super()._get_obs_data_tree()
 

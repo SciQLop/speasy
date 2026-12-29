@@ -99,15 +99,21 @@ def unregistered_provider_hint(name: str) -> str:
 
 
 class ParameterRangeCheck(object):
-    def __init__(self):
-        pass
+    """Reject requests outside the inventory unless a provider expects newer data."""
+
+    def __init__(self, may_have_new_data: Optional[Callable] = None):
+        self.may_have_new_data = may_have_new_data
 
     def __call__(self, get_data: Callable):
         @wraps(get_data)
         def wrapped(wrapped_self, product, start_time, stop_time, **kwargs):
             check_time_order(start_time, stop_time)
             p_range = wrapped_self.parameter_range(product)
-            if not p_range.intersect(DateTimeRange(start_time, stop_time)):
+            requested = DateTimeRange(start_time, stop_time)
+            in_range = p_range.intersect(requested)
+            if not in_range and self.may_have_new_data is not None:
+                in_range = self.may_have_new_data(wrapped_self, product, p_range, requested)
+            if not in_range:
                 log.warning(f"You are requesting {product} outside of its definition range {p_range}")
                 return None
             return get_data(wrapped_self, product=product, start_time=start_time, stop_time=stop_time, **kwargs)
