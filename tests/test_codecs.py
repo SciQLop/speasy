@@ -227,6 +227,17 @@ class TestISTPPointerAttributes(unittest.TestCase):
         self.assertEqual(v.meta, {"VAR_TYPE": "data", "FLUX_PTR": "Electron_Flux_ChanE"})
         np.testing.assert_array_equal(back.values, v.values)
 
+    @data([], (), np.array([]))
+    def test_a_pointer_to_nothing_is_not_written_in_a_cdf(self, nothing):
+        # how CDAWeb's PSP_ISOIS-EPILO_L2-PE/Electron_Counts_ChanE is loaded, its FLUX_PTR has no target
+        codec = get_codec("cdf")
+        v = self._flux({"VAR_TYPE": "data", "FLUX_PTR": nothing, "LABL_PTR_2": nothing}, ["a", "b"])
+        back = codec.load_variable("flux", file=bytes(codec.save_variables([v])), disable_cache=True)
+        self.assertNotIn("FLUX_PTR", back.meta)
+        self.assertNotIn("LABL_PTR_2", back.meta)
+        self.assertEqual(back.columns, ["a", "b"])
+        np.testing.assert_array_equal(back.values, v.values)
+
     @data("cdf", "nc")
     def test_pointed_labels_survive_without_column_defaults(self, codec_id):
         codec = get_codec(codec_id)
