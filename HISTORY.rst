@@ -29,6 +29,8 @@ Bug fixes:
   ephemeris and Polar PWI, and 60 others had the description or units of another variable. Their CDF files hold two
   kinds of variables, whose attributes were mixed up. Inventories loaded from the proxy are fixed once the proxy is
   updated.
+* A variable with an attribute pointing to a variable that its file doesn't have, e.g.
+  ``cda/PSP_ISOIS-EPILO_L2-PE/Electron_Counts_ChanE``, can be saved to CDF (#334).
 * Listing the products of a very deep inventory tree, or of one with a cycle, no longer fails.
 * Reading cached data no longer takes the cache's write lock, which all processes share. One slow reader, e.g. on a
   saturated disk, could block every other process until their requests failed with "database is locked". Only the

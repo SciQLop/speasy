@@ -34,7 +34,10 @@ def _convert_attributes_to_variables(variable_name: str, attrs: Mapping, cdf: py
     clean_attrs = {}
     for name, attr_v in attrs.items():
         target_name = f"{variable_name}_{name}_{variable_name}"
-        if _PTR_rx.match(name):
+        # A string already names a target, even when that variable is absent from the file.
+        if _PTR_rx.match(name) and isinstance(attr_v, (list, tuple, np.ndarray)):
+            if len(attr_v) == 0:  # the reader's value for a pointer without a target: a CDF can't hold it
+                continue
             cdf.add_variable(
                 name=target_name,
                 values=attr_v
